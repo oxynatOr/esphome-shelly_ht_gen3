@@ -66,6 +66,7 @@ api:
 
 ota:
   - platform: esphome
+    allow_partition_access: true
     password: !secret ota_password
     on_begin:
       - lambda: id(display).show_ota_begin();

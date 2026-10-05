@@ -76,7 +76,7 @@ Requires a custom ESPHome external component for the UC8119 display — the firs
 
 #### OTA from the Shelly stock firmware
 
-Flashing over the air is possible with the **ShellyOTA** script (currently private, will be published later).
+Flashing over the air is possible with the [**ShellyOTA**](https://github.com/oxynatOr/free-shelly-ota) script.
 
 - Tested against stock firmware **2.0.1** and **2.0.2**.
 - The **battery must be at least 35 %**, otherwise the update is refused.
@@ -93,6 +93,10 @@ esp32:
     version: recommended
     sdkconfig_options:
       CONFIG_PARTITION_TABLE_OFFSET: "0xf000"
+
+ota:
+  - platform: esphome
+    allow_partition_access: true
 ```
 
 The partition table is at `0xf000` on this device (Plug M Gen3: `0x10000`). The table in flash stays Shelly's; the CSV only makes ESPHome build against the same layout.
