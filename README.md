@@ -99,6 +99,8 @@ ota:
     allow_partition_access: true
 ```
 
+> **Security:** `allow_partition_access: true` lets OTA overwrite the bootloader and partition table. It is only needed for the first flash from the stock firmware. Remove it from your YAML and OTA once ESPHome runs, and always set an OTA `password` (see `_device_/config.yaml`).
+
 The partition table is at `0xf000` on this device (Plug M Gen3: `0x10000`). The table in flash stays Shelly's; the CSV only makes ESPHome build against the same layout.
 
 #### Flashing via UART
@@ -109,7 +111,9 @@ To enter download mode, hold **IO9** low (connect to GND) while powering on the 
 
 ### Backup the original firmware
 
-Always back up the original firmware before flashing:
+Always back up the original firmware before flashing. The dump contains your Wi-Fi credentials and Shelly cloud data, so keep it private and never commit or share it.
+
+> Before flashing over UART check that flash encryption is not enabled (`espefuse.py --port <port> summary`). On a device with flash encryption a plain `write_flash` makes it unbootable, and the dump is only ciphertext.
 
 ```bash
 esptool.py --chip esp32c3 --port /dev/ttyUSB0 --baud 460800 \
@@ -204,6 +208,8 @@ esptool.py --chip esp32c3 --port /dev/ttyUSB0 --baud 460800 \
 ## License
 
 MIT for all code (driver, display layer, examples, tools).
+
+Siekoo: the encoding table in `siekoo.h` is MIT as well. The Siekoo alphabet itself is by Alexander Fakoó and licensed CC BY-NC-ND (no commercial use, no modification), see [fakoo.de/siekoo.html](https://fakoo.de/siekoo.html).
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 

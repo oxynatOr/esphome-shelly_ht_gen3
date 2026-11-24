@@ -33,10 +33,9 @@ esp32:
 
 
 external_components:
-  - source: github://oxynatOr/esphome-shelly_ht_gen3@adc    
-    refresh: 5s
+  - source: github://oxynatOr/esphome-shelly_ht_gen3@main
     components: [shelly_ht_display]
-  - source: github://oxynatOr/esphome-uc8119
+  - source: github://oxynatOr/esphome-uc8119@main
     components: [uc8119]    
 
 
@@ -66,7 +65,7 @@ api:
 
 ota:
   - platform: esphome
-    allow_partition_access: true
+    allow_partition_access: true   # first flash from stock only, remove afterwards
     password: !secret ota_password
     on_begin:
       - lambda: id(display).show_ota_begin();
@@ -87,7 +86,7 @@ time:
      - ntp1.informatik.uni-erlangen.de
 
 
-captive_portal:
+# captive_portal needs a wifi ap: with a password; left out on purpose
 
 i2c:
   sda: GPIO1
@@ -106,16 +105,22 @@ uc8119:
 
 shelly_ht_display:
   id: display
-  usb_powered: false
   display_id: epd
-  check_interval: ${display_check}
+  update_interval: ${display_check}
   temperature_sensor: temp_sensor
   humidity_sensor: humi_sensor
-  battery_sensor: batt_voltage
   wifi_signal_sensor: wifi_rssi
   time_id: sntp_time
-  font: siekoo     # Default — verwechslungsfrei (O≠0, I≠1, S≠5)
-  # font: classic  # Traditionelle 7-Segment-Darstellung
+  font: siekoo     # default, confusion-free (O!=0, I!=1, S!=5)
+  # font: classic  # traditional 7-segment look
+  battery_adc_sensor: batt_adc
+  battery_presence_sensor: batt_presence
+  battery_power_enable: batt_power_en
+  battery_divider: 3
+  battery_voltage:
+    name: "Battery Voltage"
+  battery_percent:
+    name: "Battery Percent"
 
 
 # --- SHT31 Sensor ---
@@ -134,13 +139,12 @@ sensor:
       accuracy_decimals: 0
 
   - platform: adc
-    pin: GPIO2
-    name: "Battery voltage"
-    id: batt_voltage
+    id: batt_adc
+    pin: GPIO4
     attenuation: 12db
-    update_interval: ${batt_voltage}
-    filters:
-      - multiply: 2.0    
+    update_interval: never
+    internal: true
+    samples: 15
 
   - platform: wifi_signal
     name: "WiFi Signal"
@@ -148,7 +152,19 @@ sensor:
     update_interval: ${wifi_signal}
 
 
+output:
+  - platform: gpio
+    id: batt_power_en
+    pin: GPIO18
+
 binary_sensor:
+  - platform: gpio
+    id: batt_presence
+    pin:
+      number: GPIO5
+      inverted: true
+    internal: true
+
   - platform: gpio
     pin:
       number: GPIO0
