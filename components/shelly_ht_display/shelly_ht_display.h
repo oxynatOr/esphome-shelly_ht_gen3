@@ -155,6 +155,7 @@ class ShellyHTDisplay : public PollingComponent {
   bool deep_sleep_mode_{false};
   SegmentFont font_{FONT_SEG7};
   bool ota_active_{false};
+  uint32_t ota_last_commit_{0};  // millis() of the last OTA progress redraw
 
   // Deep sleep WiFi optimization
   uint32_t wifi_update_every_{5};
