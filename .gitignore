@@ -144,3 +144,8 @@ sdkconfig.*
 /managed_components
 
 api-docs/
+
+# Never commit: vendor firmware packages, flash dumps, credentials
+*.zip
+*.bin
+secrets.yaml

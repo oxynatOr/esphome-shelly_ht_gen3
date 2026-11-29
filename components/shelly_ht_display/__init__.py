@@ -141,7 +141,7 @@ CONFIG_SCHEMA = (
             cv.Optional(CONF_BATTERY_POWER_ENABLE): cv.use_id(
                 output.BinaryOutput
             ),
-            cv.Optional(CONF_BATTERY_DIVIDER, default=2.263): cv.float_,
+            cv.Optional(CONF_BATTERY_DIVIDER, default=2.263): cv.positive_float,
             cv.Optional(CONF_BATTERY_FULL_VOLTAGE, default=6.0): cv.float_,
             cv.Optional(CONF_BATTERY_EMPTY_VOLTAGE, default=4.0): cv.float_,
             cv.Optional(
@@ -170,6 +170,17 @@ CONFIG_SCHEMA = (
     )
     .extend(cv.polling_component_schema("1s"))
 )
+
+
+def _validate_battery_range(config):
+    if config[CONF_BATTERY_FULL_VOLTAGE] <= config[CONF_BATTERY_EMPTY_VOLTAGE]:
+        raise cv.Invalid(
+            f"{CONF_BATTERY_FULL_VOLTAGE} must be greater than {CONF_BATTERY_EMPTY_VOLTAGE}"
+        )
+    return config
+
+
+CONFIG_SCHEMA = cv.All(CONFIG_SCHEMA, _validate_battery_range)
 
 
 async def to_code(config):

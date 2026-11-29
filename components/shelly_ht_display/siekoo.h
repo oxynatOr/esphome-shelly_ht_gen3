@@ -3,12 +3,12 @@
 // Siekoo 7-Segment Alphabet by Alexander Fakoó
 // https://fakoo.de/en/siekoo.html
 //
-// SPDX-License-Identifier: CC-BY-NC-ND-4.0
+// SPDX-License-Identifier: MIT
 // Copyright (c) Alexander Fakoó
 //
-// This file is licensed separately from the rest of the project (which is MIT).
-// It may NOT be used commercially or distributed in modified form.
-// This file is OPTIONAL — use font: classic to avoid it.
+// Licensing: Alexander Fakoó granted this project the Siekoo alphabet under the MIT
+// license (personal permission, see README). Keep this copyright notice when you copy
+// or modify the file.
 //
 // A confusion-free alpha-numeric 7-segment character set where every letter
 // and digit has a UNIQUE representation — no ambiguity between similar
@@ -140,5 +140,5 @@ inline uint8_t siekoo_encode(char c) {
   }
 }
 
-}  // namespace uc8119
+}  // namespace shelly_htg3
 }  // namespace esphome

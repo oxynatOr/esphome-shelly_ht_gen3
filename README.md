@@ -105,7 +105,13 @@ esp32:
     version: recommended
     sdkconfig_options:
       CONFIG_PARTITION_TABLE_OFFSET: "0xf000"
+
+ota:
+  - platform: esphome
+    allow_partition_access: true
 ```
+
+> **Security:** `allow_partition_access: true` lets OTA overwrite the bootloader and partition table. It is only needed for the first flash from the stock firmware. Remove it from your YAML and OTA once ESPHome runs, and always set an OTA `password` (see `_device_/config.yaml`).
 
 The partition table is at `0xf000` on this device (Plug M Gen3: `0x10000`). The table in flash stays Shelly's; the CSV only makes ESPHome build against the same layout.
 
@@ -114,17 +120,21 @@ The partition table is at `0xf000` on this device (Plug M Gen3: `0x10000`). The 
 ## 🚀 Flashing
 
 > [!WARNING]
-> **OTA flashing from original Shelly firmware is NOT possible.**
-> Shelly Gen3+ (Firmware v1.7+) verifies OTA images with an **ECDSA signature** using their private key.
-> ➡️ The device **must be flashed via UART**.
+> **OTA from the original Shelly firmware works via the [ShellyOTA](https://github.com/oxynatOr/free-shelly-ota) script** (see above).
+> A plain ESPHome OTA is not accepted by the stock firmware: Shelly Gen3+ (Firmware v1.7+) verifies OTA images with an **ECDSA signature** using their private key.
+> UART stays the fallback if OTA is not possible.
 
 ### 🔑 Entering Download Mode
 
 To enter download mode, hold **IO9 low** (connect to GND) while powering on the device. Release after boot.
 
+> Before flashing over UART check that flash encryption is not enabled (`espefuse.py --port <port> summary`). On a device with flash encryption a plain `write_flash` makes it unbootable, and the dump is only ciphertext.
+
 <details>
 <summary><b>💾 1. Backup the Original Firmware</b> — always do this first!</summary>
 <br>
+
+The dump contains your Wi-Fi credentials and Shelly cloud data, so keep it private and never commit or share it.
 
 ```bash
 esptool.py --chip esp32c3 --port /dev/ttyUSB0 --baud 460800 \
@@ -265,6 +275,8 @@ The **Siekoo 7-segment alphabet** was created by [Alexander Fakoó](https://fako
 **MIT** for all code (driver, display layer, examples, tools).
 
 See [`LICENSE`][license-url] for details.
+
+The Siekoo alphabet (`siekoo.h`) is by Alexander Fakoó, who granted this project a MIT license for it. More about the font: [fakoo.de/siekoo.html](https://fakoo.de/siekoo.html).
 
 <p align="right">(<a href="#readme-top">⬆️ back to top</a>)</p>
 

@@ -1,6 +1,8 @@
 #include "shelly_ht_display.h"
 #include "esphome/core/log.h"
+#ifdef USE_WIFI
 #include "esphome/components/wifi/wifi_component.h"
+#endif
 #include "../uc8119/uc8119.h"
 #include <cmath>
 #include <sys/time.h>
@@ -294,12 +296,13 @@ void ShellyHTDisplay::show_colon(bool on) {
 
 void ShellyHTDisplay::show_ota_begin() {
   this->ota_active_ = true;
+  this->ota_last_commit_ = 0;
   this->display_->clear();
   this->show_text_clock(this->font_ == FONT_SIEKOO ? " E5P" : " ESP");
   this->show_text_big("otA");
   this->write_digit_(DIG_H1, S7_BLANK);
   this->write_digit_(DIG_H2, SEG7_DOT);
-  this->display_->commit();
+  if (this->display_->commit()) this->ota_last_commit_ = millis();
   ESP_LOGI(TAG, "OTA begin");
 }
 
@@ -314,7 +317,11 @@ void ShellyHTDisplay::show_ota_progress(float progress) {
   else                        { h2 = S7_BLANK; }
   this->write_digit_(DIG_H1, h1);
   this->write_digit_(DIG_H2, h2);
-  this->display_->commit();
+  // A refresh blocks the main loop for ~1 s and stalls the OTA transfer while it runs:
+  // redraw at most every 5 s. The last glyph is shown by show_ota_end().
+  uint32_t now = millis();
+  if (this->ota_last_commit_ != 0 && now - this->ota_last_commit_ < 5000) return;
+  if (this->display_->commit()) this->ota_last_commit_ = now;
 }
 
 void ShellyHTDisplay::show_ota_end() {
@@ -339,9 +346,32 @@ void ShellyHTDisplay::show_ota_error() {
 
 // ── Internal state machine ─────────────────────────────────────
 
+// Signal bars from RSSI (dBm)
+static uint8_t rssi_to_bars_(int rssi) {
+  if (rssi > -50) return 4;
+  if (rssi > -65) return 3;
+  if (rssi > -75) return 2;
+  if (rssi > -85) return 1;
+  return 0;
+}
+
+bool ShellyHTDisplay::wifi_connected_() const {
+#ifdef USE_WIFI
+  return wifi::global_wifi_component != nullptr && wifi::global_wifi_component->is_connected();
+#else
+  return false;
+#endif
+}
+
 void ShellyHTDisplay::check_and_update_() {
   if (this->ota_active_) return;
   if (!this->display_ || !this->display_->is_ready()) return;
+
+  // WiFi cycle: hold the frame until the connection is up (max 15 s after boot).
+  // Otherwise globe and bars are drawn with the pre-connect defaults, and the
+  // deep-sleep run_duration can end before any later redraw happens.
+  bool wifi_up = this->wifi_connected_();
+  if (!this->wifi_skipped_ && !wifi_up && millis() < 15000) return;
 
   bool has_t = this->temp_sensor_ && this->temp_sensor_->has_state();
   bool has_h = this->humi_sensor_ && this->humi_sensor_->has_state();
@@ -349,8 +379,9 @@ void ShellyHTDisplay::check_and_update_() {
   int new_temp, new_humi;
   float raw_temp;
 
-  if (has_t && has_h && (std::isnan(this->temp_sensor_->state) || std::isnan(this->humi_sensor_->state)))
-    return;  // (int)NaN is undefined behaviour
+  if (has_t && has_h &&
+      (!std::isfinite(this->temp_sensor_->state) || !std::isfinite(this->humi_sensor_->state)))
+    return;  // (int)NaN / (int)inf is undefined behaviour
 
   if (has_t && has_h) {
     new_temp = (int)roundf(this->temp_sensor_->state * 10.0f);
@@ -369,16 +400,15 @@ void ShellyHTDisplay::check_and_update_() {
   int new_hour = -1, new_min = -1;
   this->get_system_time_(new_hour, new_min);
 
-  // Signal bars: 0 if WiFi skipped, otherwise from RSSI
+  // Signal bars and globe: 0 / off if WiFi skipped, otherwise live from the WiFi component.
+  // (The wifi_signal sensor polls every 120 s, which a 20 s WiFi cycle never reaches.)
   int new_bars = 0;
   bool new_wifi = false;
-  if (!this->wifi_skipped_) {
-    if (this->wifi_sensor_ && this->wifi_sensor_->has_state()) {
-      float rssi = this->wifi_sensor_->state;
-      if (rssi > -50) new_bars = 4; else if (rssi > -65) new_bars = 3;
-      else if (rssi > -75) new_bars = 2; else if (rssi > -85) new_bars = 1;
-    }
-    new_wifi = wifi::global_wifi_component != nullptr && wifi::global_wifi_component->is_connected();
+  if (!this->wifi_skipped_ && wifi_up) {
+    new_wifi = true;
+#ifdef USE_WIFI
+    new_bars = rssi_to_bars_(wifi::global_wifi_component->wifi_rssi());
+#endif
   }
 
   // Icon states
@@ -391,6 +421,12 @@ void ShellyHTDisplay::check_and_update_() {
   bool new_globe    = this->get_icon_state_(this->globe_sensor_, new_wifi);
   bool new_calendar = this->get_icon_state_(this->calendar_sensor_, false);
   bool new_arrow    = this->get_icon_state_(this->arrow_sensor_, false);
+
+  // Battery: -1 = no reading (icon hidden, e.g. USB), otherwise 0..4 bars
+  int new_batt = -1;
+  if (this->batt_percent_sensor_ && this->batt_percent_sensor_->has_state() &&
+      !std::isnan(this->batt_percent_sensor_->state))
+    new_batt = this->get_battery_segments();
 
   // Changed?
   bool changed = (new_temp     != this->disp_temp_)     ||
@@ -405,12 +441,13 @@ void ShellyHTDisplay::check_and_update_() {
                  (new_bt       != this->disp_bt_)       ||
                  (new_globe    != this->disp_globe_)    ||
                  (new_calendar != this->disp_calendar_) ||
-                 (new_arrow    != this->disp_arrow_);
+                 (new_arrow    != this->disp_arrow_)    ||
+                 (new_batt     != this->disp_batt_);
 
   if (!changed) return;
 
-  ESP_LOGD(TAG, "Update: %.1fC %d%% %02d:%02d sig:%d wifi:%d frost:%d%s",
-           new_temp / 10.0f, new_humi, new_hour, new_min, new_bars,
+  ESP_LOGD(TAG, "Update: %.1fC %d%% %02d:%02d batt:%d sig:%d wifi:%d frost:%d%s",
+           new_temp / 10.0f, new_humi, new_hour, new_min, new_batt, new_bars,
            new_wifi, new_frost, this->wifi_skipped_ ? " [no-wifi]" : "");
 
   this->disp_temp_ = new_temp;       this->disp_humi_ = new_humi;
@@ -420,13 +457,14 @@ void ShellyHTDisplay::check_and_update_() {
   this->disp_vent_ = new_vent;       this->disp_bt_ = new_bt;
   this->disp_globe_ = new_globe;
   this->disp_calendar_ = new_calendar; this->disp_arrow_ = new_arrow;
+  this->disp_batt_ = new_batt;
 
   // Cache sensor data to RTC for fast non-WiFi wakes
   this->save_state_to_rtc_();
 
   // Build framebuffer
   this->display_->clear();
-  this->show_temperature(raw_temp, false);
+  this->show_temperature(raw_temp, this->temp_unit_ == TEMP_FAHRENHEIT);
   this->show_humidity(new_humi);
   if (new_hour >= 0) this->show_time(new_hour, new_min);
   this->show_signal(new_bars);
@@ -440,11 +478,8 @@ void ShellyHTDisplay::check_and_update_() {
   this->show_calendar(new_calendar);
   this->show_arrow(new_arrow);
 
-  // Battery: auto-show from percent sensor if available
-  if (this->batt_percent_sensor_ && this->batt_percent_sensor_->has_state() &&
-      !std::isnan(this->batt_percent_sensor_->state)) {
-    this->show_battery(this->get_battery_segments());
-  }
+  // Battery: shown whenever a percent reading exists (hidden on USB / without reading)
+  if (new_batt >= 0) this->show_battery(new_batt);
 
   // Fire on_update trigger (icon overrides, etc.)
   this->on_update_trigger_.trigger();
@@ -501,8 +536,11 @@ void ShellyHTDisplay::setup() {
       rtc_wake_count++;
       bool wifi_cycle = gpio_wake || (rtc_wake_count % this->wifi_update_every_) == 0;
 
+#ifdef USE_WIFI
       if (!wifi_cycle && wifi::global_wifi_component != nullptr) {
-        wifi::global_wifi_component->disable();
+        // We run before WiFiComponent::setup() (priority PROCESSOR > WIFI). Calling disable() here
+        // would be undone by its setup() (it start()s again), so tell it not to start at all.
+        wifi::global_wifi_component->set_enable_on_boot(false);
         this->wifi_skipped_ = true;
         ESP_LOGI(TAG, "No-WiFi wake %lu/%lu, clock %02d:%02d",
                  (unsigned long) rtc_wake_count, (unsigned long) this->wifi_update_every_, h, m);
@@ -511,6 +549,9 @@ void ShellyHTDisplay::setup() {
                  (unsigned long) rtc_wake_count, (unsigned long) this->wifi_update_every_,
                  gpio_wake ? " (button)" : " (SNTP re-sync)");
       }
+#else
+      (void) wifi_cycle;
+#endif
     } else {
       rtc_wake_count = 0;
       ESP_LOGI(TAG, "First boot (clock=%s state=%s), WiFi needed",
@@ -555,7 +596,7 @@ void ShellyHTDisplay::dump_config() {
                 "  Update interval: %lums\n"
                 "  Sensors: temp=%s humi=%s wifi=%s time=%s",
                 this->deep_sleep_mode_ ? "deep-sleep" : "always-on",
-                this->font_ == FONT_SEG7 ? "seg7alpha" : "classic",
+                this->font_ == FONT_SIEKOO ? "siekoo" : (this->font_ == FONT_SEG7 ? "seg7alpha" : "classic"),
                 (unsigned long) this->get_update_interval(),
                 this->temp_sensor_ ? "yes" : "no",
                 this->humi_sensor_ ? "yes" : "no",

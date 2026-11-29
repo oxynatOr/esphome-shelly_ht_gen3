@@ -177,6 +177,7 @@ class ShellyHTDisplay : public PollingComponent {
   TimeFormat time_format_{TIME_24H};
   AmPmIndicator am_pm_indicator_{AMPM_ARROW};  
   bool ota_active_{false};
+  uint32_t ota_last_commit_{0};  // millis() of the last OTA progress redraw
 
   // Deep sleep WiFi optimization
   uint32_t wifi_update_every_{5};
@@ -230,6 +231,7 @@ class ShellyHTDisplay : public PollingComponent {
   bool disp_globe_{false};
   bool disp_calendar_{false};
   bool disp_arrow_{false};
+  int disp_batt_{-2};
 
   // Internal helpers
   void check_and_update_();
@@ -237,6 +239,7 @@ class ShellyHTDisplay : public PollingComponent {
   void write_number_(const DigitMap &d, int8_t n);
   uint8_t char_to_seg7_(char c);
   bool get_icon_state_(binary_sensor::BinarySensor *ext, bool default_val);
+  bool wifi_connected_() const;
 
   // Battery internals
   void read_battery_();
