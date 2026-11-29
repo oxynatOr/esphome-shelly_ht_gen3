@@ -464,7 +464,7 @@ void ShellyHTDisplay::check_and_update_() {
 
   // Build framebuffer
   this->display_->clear();
-  this->show_temperature(raw_temp, false);
+  this->show_temperature(raw_temp, this->temp_unit_ == TEMP_FAHRENHEIT);
   this->show_humidity(new_humi);
   if (new_hour >= 0) this->show_time(new_hour, new_min);
   this->show_signal(new_bars);

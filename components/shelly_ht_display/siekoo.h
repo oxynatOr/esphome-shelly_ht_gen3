@@ -6,13 +6,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) Alexander Fakoó
 //
-// Licensing (as stated on https://fakoo.de/siekoo.html, section "Rechtliches"):
-//  - The Siekoo alphabet itself: Creative Commons BY-NC-ND (attribution: Alexander
-//    Fakoó, fakoo.de; no commercial use, no modification of the alphabet).
-//  - The encoding table (character -> 7-segment code, i.e. the data in this file):
-//    additionally under the MIT license.
-// Keep this copyright notice when you copy or modify the file. Commercial use of the
-// alphabet (e.g. for advertising) needs a license from the author.
+// Licensing: Alexander Fakoó granted this project the Siekoo alphabet under the MIT
+// license (personal permission, see README). Keep this copyright notice when you copy
+// or modify the file.
 //
 // A confusion-free alpha-numeric 7-segment character set where every letter
 // and digit has a UNIQUE representation — no ambiguity between similar

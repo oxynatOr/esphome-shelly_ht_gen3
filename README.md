@@ -120,9 +120,9 @@ The partition table is at `0xf000` on this device (Plug M Gen3: `0x10000`). The 
 ## 🚀 Flashing
 
 > [!WARNING]
-> **OTA flashing from original Shelly firmware is NOT possible.**
-> Shelly Gen3+ (Firmware v1.7+) verifies OTA images with an **ECDSA signature** using their private key.
-> ➡️ The device **must be flashed via UART**.
+> **OTA from the original Shelly firmware works via the [ShellyOTA](https://github.com/oxynatOr/free-shelly-ota) script** (see above).
+> A plain ESPHome OTA is not accepted by the stock firmware: Shelly Gen3+ (Firmware v1.7+) verifies OTA images with an **ECDSA signature** using their private key.
+> UART stays the fallback if OTA is not possible.
 
 ### 🔑 Entering Download Mode
 
@@ -276,7 +276,7 @@ The **Siekoo 7-segment alphabet** was created by [Alexander Fakoó](https://fako
 
 See [`LICENSE`][license-url] for details.
 
-Siekoo: the encoding table in `siekoo.h` is MIT as well. The Siekoo alphabet itself is by Alexander Fakoó and licensed CC BY-NC-ND (no commercial use, no modification), see [fakoo.de/siekoo.html](https://fakoo.de/siekoo.html).
+The Siekoo alphabet (`siekoo.h`) is by Alexander Fakoó, who granted this project a MIT license for it. More about the font: [fakoo.de/siekoo.html](https://fakoo.de/siekoo.html).
 
 <p align="right">(<a href="#readme-top">⬆️ back to top</a>)</p>
 
