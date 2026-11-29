@@ -209,6 +209,7 @@ class ShellyHTDisplay : public PollingComponent {
   bool disp_globe_{false};
   bool disp_calendar_{false};
   bool disp_arrow_{false};
+  int disp_batt_{-2};
 
   // Internal helpers
   void check_and_update_();
@@ -216,6 +217,7 @@ class ShellyHTDisplay : public PollingComponent {
   void write_number_(const DigitMap &d, int8_t n);
   uint8_t char_to_seg7_(char c);
   bool get_icon_state_(binary_sensor::BinarySensor *ext, bool default_val);
+  bool wifi_connected_() const;
 
   // Battery internals
   void read_battery_();

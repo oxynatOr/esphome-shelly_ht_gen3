@@ -312,9 +312,32 @@ void ShellyHTDisplay::show_ota_error() {
 
 // ── Internal state machine ─────────────────────────────────────
 
+// Signal bars from RSSI (dBm)
+static uint8_t rssi_to_bars_(int rssi) {
+  if (rssi > -50) return 4;
+  if (rssi > -65) return 3;
+  if (rssi > -75) return 2;
+  if (rssi > -85) return 1;
+  return 0;
+}
+
+bool ShellyHTDisplay::wifi_connected_() const {
+#ifdef USE_WIFI
+  return wifi::global_wifi_component != nullptr && wifi::global_wifi_component->is_connected();
+#else
+  return false;
+#endif
+}
+
 void ShellyHTDisplay::check_and_update_() {
   if (this->ota_active_) return;
   if (!this->display_ || !this->display_->is_ready()) return;
+
+  // WiFi cycle: hold the frame until the connection is up (max 15 s after boot).
+  // Otherwise globe and bars are drawn with the pre-connect defaults, and the
+  // deep-sleep run_duration can end before any later redraw happens.
+  bool wifi_up = this->wifi_connected_();
+  if (!this->wifi_skipped_ && !wifi_up && millis() < 15000) return;
 
   bool has_t = this->temp_sensor_ && this->temp_sensor_->has_state();
   bool has_h = this->humi_sensor_ && this->humi_sensor_->has_state();
@@ -343,17 +366,14 @@ void ShellyHTDisplay::check_and_update_() {
   int new_hour = -1, new_min = -1;
   this->get_system_time_(new_hour, new_min);
 
-  // Signal bars: 0 if WiFi skipped, otherwise from RSSI
+  // Signal bars and globe: 0 / off if WiFi skipped, otherwise live from the WiFi component.
+  // (The wifi_signal sensor polls every 120 s, which a 20 s WiFi cycle never reaches.)
   int new_bars = 0;
   bool new_wifi = false;
-  if (!this->wifi_skipped_) {
-    if (this->wifi_sensor_ && this->wifi_sensor_->has_state()) {
-      float rssi = this->wifi_sensor_->state;
-      if (rssi > -50) new_bars = 4; else if (rssi > -65) new_bars = 3;
-      else if (rssi > -75) new_bars = 2; else if (rssi > -85) new_bars = 1;
-    }
+  if (!this->wifi_skipped_ && wifi_up) {
+    new_wifi = true;
 #ifdef USE_WIFI
-    new_wifi = wifi::global_wifi_component != nullptr && wifi::global_wifi_component->is_connected();
+    new_bars = rssi_to_bars_(wifi::global_wifi_component->wifi_rssi());
 #endif
   }
 
@@ -368,6 +388,12 @@ void ShellyHTDisplay::check_and_update_() {
   bool new_calendar = this->get_icon_state_(this->calendar_sensor_, false);
   bool new_arrow    = this->get_icon_state_(this->arrow_sensor_, false);
 
+  // Battery: -1 = no reading (icon hidden, e.g. USB), otherwise 0..4 bars
+  int new_batt = -1;
+  if (this->batt_percent_sensor_ && this->batt_percent_sensor_->has_state() &&
+      !std::isnan(this->batt_percent_sensor_->state))
+    new_batt = this->get_battery_segments();
+
   // Changed?
   bool changed = (new_temp     != this->disp_temp_)     ||
                  (new_humi     != this->disp_humi_)     ||
@@ -381,12 +407,13 @@ void ShellyHTDisplay::check_and_update_() {
                  (new_bt       != this->disp_bt_)       ||
                  (new_globe    != this->disp_globe_)    ||
                  (new_calendar != this->disp_calendar_) ||
-                 (new_arrow    != this->disp_arrow_);
+                 (new_arrow    != this->disp_arrow_)    ||
+                 (new_batt     != this->disp_batt_);
 
   if (!changed) return;
 
-  ESP_LOGD(TAG, "Update: %.1fC %d%% %02d:%02d sig:%d wifi:%d frost:%d%s",
-           new_temp / 10.0f, new_humi, new_hour, new_min, new_bars,
+  ESP_LOGD(TAG, "Update: %.1fC %d%% %02d:%02d batt:%d sig:%d wifi:%d frost:%d%s",
+           new_temp / 10.0f, new_humi, new_hour, new_min, new_batt, new_bars,
            new_wifi, new_frost, this->wifi_skipped_ ? " [no-wifi]" : "");
 
   this->disp_temp_ = new_temp;       this->disp_humi_ = new_humi;
@@ -396,6 +423,7 @@ void ShellyHTDisplay::check_and_update_() {
   this->disp_vent_ = new_vent;       this->disp_bt_ = new_bt;
   this->disp_globe_ = new_globe;
   this->disp_calendar_ = new_calendar; this->disp_arrow_ = new_arrow;
+  this->disp_batt_ = new_batt;
 
   // Cache sensor data to RTC for fast non-WiFi wakes
   this->save_state_to_rtc_();
@@ -416,11 +444,8 @@ void ShellyHTDisplay::check_and_update_() {
   this->show_calendar(new_calendar);
   this->show_arrow(new_arrow);
 
-  // Battery: auto-show from percent sensor if available
-  if (this->batt_percent_sensor_ && this->batt_percent_sensor_->has_state() &&
-      !std::isnan(this->batt_percent_sensor_->state)) {
-    this->show_battery(this->get_battery_segments());
-  }
+  // Battery: shown whenever a percent reading exists (hidden on USB / without reading)
+  if (new_batt >= 0) this->show_battery(new_batt);
 
   // Fire on_update trigger (icon overrides, etc.)
   this->on_update_trigger_.trigger();

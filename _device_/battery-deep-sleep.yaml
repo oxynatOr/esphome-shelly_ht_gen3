@@ -59,7 +59,7 @@ external_components:
 
 deep_sleep:
   id: deep_sleep_ctrl
-  run_duration: 20s
+  run_duration: 30s
   sleep_duration: 1min
   wakeup_pin:
     - pin:
