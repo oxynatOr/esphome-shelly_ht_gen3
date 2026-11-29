@@ -26,6 +26,14 @@ static int16_t  rtc_saved_humi;
 #endif
 static const uint32_t RTC_STATE_MAGIC = 0x53544154;  // "STAT"
 
+// Last good battery percent + 1 (0 = no reading yet). The percent sensor state is lost
+// on every deep-sleep wake, so a single failed ADC read would otherwise hide the icon.
+#ifdef USE_ESP32
+static RTC_DATA_ATTR uint8_t rtc_batt_pct_plus1;
+#else
+static uint8_t rtc_batt_pct_plus1;
+#endif
+
 namespace esphome {
 namespace shelly_htg3 {
 
@@ -51,6 +59,10 @@ void ShellyHTDisplay::read_battery_() {
 
   // 2) Sample voltage via VoltageSampler
   float v_adc = this->batt_adc_->sample();
+  if (std::isnan(v_adc)) {  // one retry before giving up on this wake
+    delay(10);
+    v_adc = this->batt_adc_->sample();
+  }
 
   // 3) Power enable OFF
   this->batt_power_en_->turn_off();
@@ -70,6 +82,7 @@ void ShellyHTDisplay::read_battery_() {
 
   if (this->batt_voltage_sensor_) this->batt_voltage_sensor_->publish_state(v_bat);
   if (this->batt_percent_sensor_) this->batt_percent_sensor_->publish_state(pct);
+  rtc_batt_pct_plus1 = (uint8_t) (pct + 0.5f) + 1;
 }
 
 // ── Battery state queries ──────────────────────────────────────
@@ -82,16 +95,19 @@ bool ShellyHTDisplay::is_battery_present() const {
 
 bool ShellyHTDisplay::is_usb_powered() const { return !this->is_battery_present(); }
 
-int ShellyHTDisplay::get_battery_segments() const {
-  if (!this->batt_percent_sensor_ || !this->batt_percent_sensor_->has_state())
-    return 0;
-  float p = this->batt_percent_sensor_->state;
+static int segments_from_percent_(float p) {
   if (std::isnan(p)) return 0;
   if (p >= 75) return 4;
   if (p >= 50) return 3;
   if (p >= 25) return 2;
   if (p > 0)   return 1;
   return 0;
+}
+
+int ShellyHTDisplay::get_battery_segments() const {
+  if (!this->batt_percent_sensor_ || !this->batt_percent_sensor_->has_state())
+    return 0;
+  return segments_from_percent_(this->batt_percent_sensor_->state);
 }
 
 // ── RTC time tracking ──────────────────────────────────────────
@@ -425,8 +441,12 @@ void ShellyHTDisplay::check_and_update_() {
   // Battery: -1 = no reading (icon hidden, e.g. USB), otherwise 0..4 bars
   int new_batt = -1;
   if (this->batt_percent_sensor_ && this->batt_percent_sensor_->has_state() &&
-      !std::isnan(this->batt_percent_sensor_->state))
+      !std::isnan(this->batt_percent_sensor_->state)) {
     new_batt = this->get_battery_segments();
+  } else if (this->is_battery_present() && rtc_batt_pct_plus1 > 0) {
+    // This wake's ADC read failed: keep the icon from the last good reading
+    new_batt = segments_from_percent_(rtc_batt_pct_plus1 - 1.0f);
+  }
 
   // Changed?
   bool changed = (new_temp     != this->disp_temp_)     ||
