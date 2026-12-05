@@ -3,7 +3,7 @@
 #ifdef USE_WIFI
 #include "esphome/components/wifi/wifi_component.h"
 #endif
-#include "../uc8119/uc8119.h"
+#include "esphome/components/uc8119/uc8119.h"
 #include <cmath>
 #include <sys/time.h>
 #ifdef USE_ESP32
@@ -42,16 +42,16 @@ static const char *const TAG = "shelly_ht_gen3";
 // ── Battery read cycle ─────────────────────────────────────────
 
 void ShellyHTDisplay::read_battery_() {
-  // Check presence via external binary_sensor
-  bool present = false;
-  if (this->batt_presence_ && this->batt_presence_->has_state()) {
-    present = this->batt_presence_->state;
-  }
+  // Check presence via external binary_sensor (no state yet = unknown, publish nothing)
+  if (!this->batt_presence_ || !this->batt_presence_->has_state()) return;
+  bool present = this->batt_presence_->state;
   if (this->ext_power_sensor_) this->ext_power_sensor_->publish_state(!present);
 
-  if (!present || !this->batt_adc_ || !this->batt_power_en_) {
+  if (!present) {
+    this->batt_pct_ = NAN;  // battery removed: drop the old reading so the icon goes away
     return;
   }
+  if (!this->batt_adc_ || !this->batt_power_en_) return;
 
   // 1) Power enable ON via external output
   this->batt_power_en_->turn_on();
@@ -82,6 +82,7 @@ void ShellyHTDisplay::read_battery_() {
 
   if (this->batt_voltage_sensor_) this->batt_voltage_sensor_->publish_state(v_bat);
   if (this->batt_percent_sensor_) this->batt_percent_sensor_->publish_state(pct);
+  this->batt_pct_ = pct;
   rtc_batt_pct_plus1 = (uint8_t) (pct + 0.5f) + 1;
 }
 
@@ -105,9 +106,7 @@ static int segments_from_percent_(float p) {
 }
 
 int ShellyHTDisplay::get_battery_segments() const {
-  if (!this->batt_percent_sensor_ || !this->batt_percent_sensor_->has_state())
-    return 0;
-  return segments_from_percent_(this->batt_percent_sensor_->state);
+  return segments_from_percent_(this->batt_pct_);  // 0 while there is no reading (NaN)
 }
 
 // ── RTC time tracking ──────────────────────────────────────────
@@ -198,6 +197,7 @@ void ShellyHTDisplay::show_temperature(float t, bool f) {
   float max_abs = neg ? 9.9f : 99.9f;
   if (a > max_abs) a = max_abs;
   int val = (int)roundf(a * 10.0f);
+  if (val == 0) neg = false;  // -0.04 rounds to 0.0: no minus sign
   int tens = val / 100, ones = (val / 10) % 10, dec = val % 10;
 
   if (neg) this->write_digit_(DIG_D1, S7_MINUS);
@@ -362,6 +362,7 @@ void ShellyHTDisplay::show_ota_error() {
 
 // ── Internal state machine ─────────────────────────────────────
 
+#ifdef USE_WIFI
 // Signal bars from RSSI (dBm)
 static uint8_t rssi_to_bars_(int rssi) {
   if (rssi > -50) return 4;
@@ -370,6 +371,7 @@ static uint8_t rssi_to_bars_(int rssi) {
   if (rssi > -85) return 1;
   return 0;
 }
+#endif
 
 bool ShellyHTDisplay::wifi_connected_() const {
 #ifdef USE_WIFI
@@ -395,15 +397,18 @@ void ShellyHTDisplay::check_and_update_() {
   int new_temp, new_humi;
   float raw_temp;
 
-  if (has_t && has_h &&
-      (!std::isfinite(this->temp_sensor_->state) || !std::isfinite(this->humi_sensor_->state)))
-    return;  // (int)NaN / (int)inf is undefined behaviour
+  // (int)NaN / (int)inf is undefined behaviour, so only finite readings are used
+  bool sensors_ok = has_t && has_h &&
+                    std::isfinite(this->temp_sensor_->state) && std::isfinite(this->humi_sensor_->state);
 
-  if (has_t && has_h) {
+  if (sensors_ok) {
     new_temp = (int)roundf(this->temp_sensor_->state * 10.0f);
     new_humi = (int)roundf(this->humi_sensor_->state);
     raw_temp = this->temp_sensor_->state;
   } else if (this->wifi_skipped_ && rtc_state_magic == RTC_STATE_MAGIC) {
+    // A polling sensor's first update comes up to ~5 s after boot. Give it that long before
+    // showing the cached value, otherwise this wake would always display the previous cycle.
+    if (millis() < SENSOR_WAIT_MS) return;
     new_temp = rtc_saved_temp;
     new_humi = rtc_saved_humi;
     raw_temp = rtc_saved_temp / 10.0f;
@@ -436,16 +441,19 @@ void ShellyHTDisplay::check_and_update_() {
   bool new_bt       = this->get_icon_state_(this->bluetooth_sensor_, false);
   bool new_globe    = this->get_icon_state_(this->globe_sensor_, new_wifi);
   bool new_calendar = this->get_icon_state_(this->calendar_sensor_, false);
-  bool new_arrow    = this->get_icon_state_(this->arrow_sensor_, false);
+  // 12h + arrow mode: the arrow is the PM marker (an arrow_sensor still overrides it)
+  bool def_arrow = this->time_format_ == TIME_12H && this->am_pm_indicator_ == AMPM_ARROW && new_hour >= 12;
+  bool new_arrow    = this->get_icon_state_(this->arrow_sensor_, def_arrow);
 
   // Battery: -1 = no reading (icon hidden, e.g. USB), otherwise 0..4 bars
   int new_batt = -1;
-  if (this->batt_percent_sensor_ && this->batt_percent_sensor_->has_state() &&
-      !std::isnan(this->batt_percent_sensor_->state)) {
-    new_batt = this->get_battery_segments();
-  } else if (this->is_battery_present() && rtc_batt_pct_plus1 > 0) {
-    // This wake's ADC read failed: keep the icon from the last good reading
-    new_batt = segments_from_percent_(rtc_batt_pct_plus1 - 1.0f);
+  if (this->is_battery_present()) {
+    if (!std::isnan(this->batt_pct_)) {
+      new_batt = this->get_battery_segments();
+    } else if (rtc_batt_pct_plus1 > 0) {
+      // This wake's ADC read failed: keep the icon from the last good reading
+      new_batt = segments_from_percent_(rtc_batt_pct_plus1 - 1.0f);
+    }
   }
 
   // Changed?
@@ -567,7 +575,7 @@ void ShellyHTDisplay::setup() {
       } else {
         ESP_LOGI(TAG, "WiFi wake %lu/%lu%s",
                  (unsigned long) rtc_wake_count, (unsigned long) this->wifi_update_every_,
-                 gpio_wake ? " (button)" : " (SNTP re-sync)");
+                 gpio_wake ? " (button)" : " (clock re-sync)");
       }
 #else
       (void) wifi_cycle;
@@ -613,14 +621,18 @@ void ShellyHTDisplay::dump_config() {
                 "Shelly H&T Gen3:\n"
                 "  Mode: %s\n"
                 "  Font: %s\n"
+                "  Unit: %s, time: %s, AM/PM: %s\n"
                 "  Update interval: %lums\n"
-                "  Sensors: temp=%s humi=%s wifi=%s time=%s",
+                "  Sensors: temp=%s humi=%s time=%s",
                 this->deep_sleep_mode_ ? "deep-sleep" : "always-on",
                 this->font_ == FONT_SIEKOO ? "siekoo" : (this->font_ == FONT_SEG7 ? "seg7alpha" : "classic"),
+                this->temp_unit_ == TEMP_FAHRENHEIT ? "F" : "C",
+                this->time_format_ == TIME_12H ? "12h" : "24h",
+                this->am_pm_indicator_ == AMPM_ARROW ? "arrow"
+                    : (this->am_pm_indicator_ == AMPM_LEADING_ZERO ? "leading_zero" : "none"),
                 (unsigned long) this->get_update_interval(),
                 this->temp_sensor_ ? "yes" : "no",
                 this->humi_sensor_ ? "yes" : "no",
-                this->wifi_sensor_ ? "yes" : "no",
                 this->time_ ? "yes" : "no");
   if (this->deep_sleep_mode_) {
     ESP_LOGCONFIG(TAG,
@@ -629,11 +641,12 @@ void ShellyHTDisplay::dump_config() {
   }
   ESP_LOGCONFIG(TAG,
                 "  Battery: adc=%s presence=%s power_en=%s\n"
-                "           divider=%.3f range=%.1f-%.1fV",
+                "           divider=%.3f range=%.1f-%.1fV interval=%lums",
                 this->batt_adc_ ? "yes" : "no",
                 this->batt_presence_ ? "yes" : "no",
                 this->batt_power_en_ ? "yes" : "no",
-                this->batt_divider_, this->batt_v_empty_, this->batt_v_full_);
+                this->batt_divider_, this->batt_v_empty_, this->batt_v_full_,
+                (unsigned long) this->batt_update_interval_);
   ESP_LOGCONFIG(TAG,
                 "  Battery outputs: voltage=%s percent=%s ext_power=%s",
                 this->batt_voltage_sensor_ ? "yes" : "no",

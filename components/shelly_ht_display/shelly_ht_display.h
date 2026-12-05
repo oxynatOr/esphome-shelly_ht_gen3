@@ -12,8 +12,9 @@
 //
 // Defaults (verified on Shelly H&T Gen3, S3SN-0U12A):
 //   ADC: GPIO4, Presence: GPIO5, Power Enable: GPIO18
-//   Divider: 2.263, Range: 4.0V-6.0V (4xAA)
+//   Divider: 3.0, Range: 4.0V-6.0V (4xAA)
 
+#include <cmath>
 #include "esphome/core/component.h"
 #include "esphome/core/automation.h"
 #include "esphome/core/hal.h"
@@ -182,6 +183,9 @@ class ShellyHTDisplay : public PollingComponent {
   // Deep sleep WiFi optimization
   uint32_t wifi_update_every_{5};
   bool wifi_skipped_{false};
+  // No-WiFi wake: how long (ms since boot) to wait for a fresh sensor reading before
+  // falling back to the RTC-cached values.
+  static constexpr uint32_t SENSOR_WAIT_MS = 5000;
 
   // Input sensors
   sensor::Sensor *temp_sensor_{nullptr};
@@ -202,7 +206,8 @@ class ShellyHTDisplay : public PollingComponent {
   voltage_sampler::VoltageSampler *batt_adc_{nullptr};
   binary_sensor::BinarySensor *batt_presence_{nullptr};
   output::BinaryOutput *batt_power_en_{nullptr};
-  float batt_divider_{2.263f};
+  float batt_divider_{3.0f};
+  float batt_pct_{NAN};  // last good reading of this boot (NaN = none / battery removed)
   float batt_v_full_{6.0f};
   float batt_v_empty_{4.0f};
   uint32_t batt_update_interval_{15000};  // default 15s

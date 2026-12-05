@@ -135,7 +135,6 @@ shelly_ht_display:
     name: "External Power"
   temperature_sensor: temp_sensor
   humidity_sensor: humi_sensor
-  wifi_signal_sensor: wifi_rssi
   on_ready:
     then:
       - lambda: id(epd).power_off();

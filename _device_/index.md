@@ -180,8 +180,7 @@ to enable the power path before reading. The component handles this
 automatically via the `battery_power_enable` output.
 
 - **4× AA (LR6):** 4.0V (empty) to ~6.4V (fresh). Defaults are `battery_empty_voltage: 4.0` and
-  `battery_full_voltage: 6.0`; the code default for `battery_divider` is 2.263, the example
-  configs set the measured value 3
+  `battery_full_voltage: 6.0`; the default for `battery_divider` is the measured value 3.0
 - **ADC range:** ~1.33V to ~2.13V after divider
 - **GPIO5:** Battery presence (HIGH when connected)
 - **GPIO8:** USB detection (HIGH when USB connected)
@@ -190,8 +189,9 @@ automatically via the `battery_power_enable` output.
 
 The component auto-detects deep sleep mode from the YAML config:
 
-- **WiFi wake** (every Nth cycle): Full boot, HA time sync (~5s)
-- **Non-WiFi wake** (other cycles): No WiFi, RTC time, fast (~1.5s)
+- **WiFi wake** (every Nth cycle): Full boot, SNTP time sync (~5s)
+- **Non-WiFi wake** (other cycles): No WiFi, system clock, fast (~1.5s to ~6s: it waits up to 5 s
+  for a fresh SHT31 reading and falls back to the cached value after that)
 - **USB connected:** Deep sleep prevented, always-on mode
 - **Button press (GPIO0):** Wakes device from deep sleep
 
@@ -204,6 +204,11 @@ next wake (no white flash).
 
 - **OTA from Shelly firmware needs ShellyOTA:** Only tested with stock firmware 2.0.1 
   and the battery must be at least 35 %. UART flashing remains available as a fallback.
+- **Clock drift in deep sleep:** the board has no 32 kHz crystal, so the clock runs on the internal RC
+  oscillator between SNTP syncs. With `wifi_update_every: 20` it can be off by a minute or more.
+- **Display range:** below -9.9 °C the value is clamped to -9.9 (the minus sign uses the tens digit).
+  With `time_format: 12h` and `am_pm_indicator: leading_zero`, AM and PM cannot be told apart at 10, 11 and 12 o'clock.
+- **`wifi_signal_sensor` has no effect:** the signal bars are read live from the WiFi component.
 - **Battery percentage accuracy:** The voltage-to-percentage mapping
   may need calibration for your battery chemistry and temperature.
   Default range (4.0V–6.0V) is for 4× AA alkaline batteries.

@@ -109,7 +109,6 @@ shelly_ht_display:
   update_interval: ${display_check}
   temperature_sensor: temp_sensor
   humidity_sensor: humi_sensor
-  wifi_signal_sensor: wifi_rssi
   time_id: sntp_time
   font: siekoo     # default, confusion-free (O!=0, I!=1, S!=5)
   # font: classic  # traditional 7-segment look
