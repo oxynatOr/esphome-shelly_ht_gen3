@@ -7,6 +7,7 @@
 #include <cmath>
 #include <sys/time.h>
 #ifdef USE_ESP32
+#include <esp_idf_version.h>
 #include <esp_sleep.h>
 #endif
 
@@ -541,10 +542,16 @@ void ShellyHTDisplay::setup() {
   bool gpio_wake = false;
 #ifdef USE_ESP32
   if (this->deep_sleep_mode_) {
+#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(6, 0, 0)
+    // IDF 6 returns a bitmap of all wakeup sources
+    gpio_wake = (esp_sleep_get_wakeup_causes() &
+                 (BIT(ESP_SLEEP_WAKEUP_GPIO) | BIT(ESP_SLEEP_WAKEUP_EXT0) | BIT(ESP_SLEEP_WAKEUP_EXT1))) != 0;
+#else
     auto cause = esp_sleep_get_wakeup_cause();
     gpio_wake = (cause == ESP_SLEEP_WAKEUP_GPIO ||
                  cause == ESP_SLEEP_WAKEUP_EXT0 ||
                  cause == ESP_SLEEP_WAKEUP_EXT1);
+#endif
     if (gpio_wake) {
       ESP_LOGI(TAG, "GPIO wake (button), forcing WiFi cycle");
     }

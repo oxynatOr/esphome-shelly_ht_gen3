@@ -1,7 +1,7 @@
 # ESPHome config/compile checks in Docker. The checkouts are mounted read-only, toolchains and build output
 # live in the named volume $CacheVolume, so the second run is fast.
 # Usage: docker\check.ps1 [-SkipCompile] [-Uc8119 <path to esphome-uc8119 checkout>]
-param([switch]$SkipCompile, [string]$Uc8119 = '', [string]$EsphomeImage = 'ghcr.io/esphome/esphome:2026.11.1', [string]$CacheVolume = 'free-shelly-esphome-cache')
+param([switch]$SkipCompile, [string]$Uc8119 = '', [string]$EsphomeImage = 'ghcr.io/esphome/esphome:2026.12.0', [string]$CacheVolume = 'free-shelly-esphome-cache')
 $ErrorActionPreference = 'Stop'
 docker info *> $null
 if ($LASTEXITCODE -ne 0) { Write-Error 'Docker is not running. Start Docker Desktop and run this again.'; exit 1 }
