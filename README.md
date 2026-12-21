@@ -110,10 +110,10 @@ esp32:
 ota:
   - platform: esphome
     allow_partition_access: true
-    password: !secret ota_password
+    encryption:   # uses the key from api: encryption:
 ```
 
-> **Security:** ESPHome needs `allow_partition_access: true` to update the bootloader over OTA later, so it is set in the example configs. It also allows OTA to overwrite the partition table: always set an OTA `password`.
+> **Security:** ESPHome needs `allow_partition_access: true` to update the bootloader over OTA later, so it is set in the example configs. It also allows OTA to overwrite the partition table, so keep `encryption:` on: only somebody with the API key can upload then. It needs ESPHome 2026.9.0 or newer and replaces `password:`. If your device still runs an older build with a password, see [Switching from an OTA password](_device_/index.md#switching-from-an-ota-password).
 
 The partition table is at `0xf000` on this device (Plug M Gen3: `0x10000`). The table in flash stays Shelly's; the CSV only makes ESPHome build against the same layout.
 

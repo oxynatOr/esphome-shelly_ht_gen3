@@ -75,7 +75,7 @@ Requirements:
   The `partitions` and `CONFIG_PARTITION_TABLE_OFFSET` lines are already set in `config.yaml`.
 - `allow_partition_access: true` must be set in the `ota:` block (already set in the example configs).
   ESPHome needs it to update the bootloader over OTA later. It also allows OTA to overwrite the
-  partition table, so always keep an OTA `password` set.
+  partition table, so keep `encryption:` on.
 
 ```csv
 # Shelly H&T Gen3 stock partition table (read from the official 2.0.1 package, partition-table.bin at 0xf000).
@@ -99,6 +99,25 @@ Build the firmware with `esphome compile` and upload the resulting OTA binary wi
 > against the same layout. The table sits at `0xf000` on this device (Plug M Gen3: `0x10000`).
 
 After the first ESPHome flash, further updates work through the normal ESPHome OTA.
+
+### Switching from an OTA password
+
+The example configs use `encryption:` in the `ota:` block. It takes the key from `api: encryption:`, so OTA
+needs no secret of its own, and it cannot be combined with `password:`. ESPHome 2026.9.0 or newer is required.
+
+- The device already runs a build from ESPHome 2026.9.0 or newer with an `api: encryption: key`: replace
+  `password:` with `encryption:` and update as usual.
+- The device runs an older build: it cannot encrypt yet. Allow a plaintext upload for one update, then remove
+  both extra lines and update again:
+
+```yaml
+ota:
+  - platform: esphome
+    allow_partition_access: true
+    password: !secret ota_password   # the password of the running build, for this update only
+    encryption:
+      allow_plaintext_upload: true   # for this update only
+```
 
 ### Flashing via UART
 
@@ -131,7 +150,7 @@ esptool.py --chip esp32c3 --port /dev/ttyUSB0 --baud 460800 \
 
 ## Battery Powered Configuration (Deep Sleep)
 
-Wi-Fi, API, OTA and time are already part of the file; fill in `wifi_ssid`, `wifi_password`, `api_key` and `ota_password` in your `secrets.yaml`.
+Wi-Fi, API, OTA and time are already part of the file; fill in `wifi_ssid`, `wifi_password` and `api_key` in your `secrets.yaml`.
 
 ```yaml file=battery-deep-sleep.yaml
 ```

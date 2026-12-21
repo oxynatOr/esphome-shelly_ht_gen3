@@ -67,9 +67,9 @@ api:
 ota:
   - platform: esphome
     # Needed with Free-Shelly-OTA: lets ESPHome update the bootloader over OTA later.
-    # It also allows OTA to overwrite the partition table, so always keep the password set.
+    # It also allows OTA to overwrite the partition table, so keep the encryption on.
     allow_partition_access: true
-    password: !secret ota_password
+    encryption:  # uses the key from api: encryption: (ESPHome 2026.9.0 or newer), replaces password:
     on_begin:
       - lambda: id(display).show_ota_begin();
     on_progress:
