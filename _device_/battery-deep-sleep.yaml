@@ -4,6 +4,8 @@ esphome:
   on_boot:
     priority: -200
     then:
+      # Measure right away: the first poll of the sensor comes up to 5 s after boot
+      - component.update: sht31
       - if:
           condition:
             binary_sensor.is_off: batt_presence
@@ -22,7 +24,7 @@ esp32:
     type: esp-idf
     version: recommended
     sdkconfig_options:
-      COMPILER_OPTIMIZATION_SIZE: y
+      CONFIG_COMPILER_OPTIMIZATION_SIZE: y
       CONFIG_PARTITION_TABLE_OFFSET: "0xf000"
     advanced:
       enable_ota_rollback: false
@@ -78,6 +80,7 @@ i2c:
 
 sensor:
   - platform: sht3xd
+    id: sht31
     address: 0x44
     temperature:
       name: "Temperature"
@@ -135,7 +138,6 @@ shelly_ht_display:
     name: "External Power"
   temperature_sensor: temp_sensor
   humidity_sensor: humi_sensor
-  wifi_signal_sensor: wifi_rssi
   on_ready:
     then:
       - lambda: id(epd).power_off();
@@ -153,6 +155,17 @@ binary_sensor:
       number: GPIO5
       inverted: true
     internal: true
+    # Batteries inserted / removed while running (on_boot only covers the state at boot).
+    # No filters here: the display component needs the state already during setup.
+    on_press:
+      - delay: 5s
+      - if:
+          condition:
+            binary_sensor.is_on: batt_presence
+          then:
+            - deep_sleep.allow: deep_sleep_ctrl
+    on_release:
+      - deep_sleep.prevent: deep_sleep_ctrl
 
   - platform: gpio
     name: "Button"

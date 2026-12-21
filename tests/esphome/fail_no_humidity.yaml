@@ -1,0 +1,38 @@
+# expect: is a required option
+esphome:
+  name: htg3-test
+esp32:
+  board: esp32-c3-devkitm-1
+  variant: ESP32C3
+  flash_size: 8MB
+  partitions: csv/HTG3-stock.csv
+  framework:
+    type: esp-idf
+    sdkconfig_options:
+      CONFIG_PARTITION_TABLE_OFFSET: "0xf000"
+logger:
+external_components:
+  - source:
+      type: local
+      path: components
+i2c:
+  sda: GPIO1
+  scl: GPIO3
+  scan: false
+uc8119:
+  id: epd
+  address: 0x50
+  reset_pin: GPIO7
+  busy_pin: GPIO6
+  enable_pin: GPIO10
+sensor:
+  - platform: sht3xd
+    address: 0x44
+    temperature:
+      id: temp_sensor
+    humidity:
+      id: humi_sensor
+shelly_ht_display:
+  id: display
+  display_id: epd
+  temperature_sensor: temp_sensor

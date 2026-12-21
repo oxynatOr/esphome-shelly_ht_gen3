@@ -1,5 +1,8 @@
+import logging
+
 import esphome.codegen as cg
 import esphome.config_validation as cv
+from esphome import final_validate as fv
 from esphome.components import (
     sensor,
     binary_sensor,
@@ -20,8 +23,12 @@ from esphome.core import CORE
 from esphome import automation
 
 DEPENDENCIES = ["uc8119"]
-AUTO_LOAD = ["voltage_sampler"]
+# The C++ header includes sensor, binary_sensor, output and time unconditionally, and
+# ESPHome only builds components that are loaded, so they must be auto-loaded here.
+AUTO_LOAD = ["voltage_sampler", "sensor", "binary_sensor", "output", "time"]
 CODEOWNERS = ["@oxynatOr"]
+
+_LOGGER = logging.getLogger(__name__)
 
 uc8119_ns = cg.esphome_ns.namespace("uc8119")
 UC8119 = uc8119_ns.class_("UC8119")
@@ -110,8 +117,10 @@ CONFIG_SCHEMA = (
             # Deep sleep: connect WiFi only every Nth wake cycle (0=always)
             cv.Optional(CONF_WIFI_UPDATE_EVERY, default=5): cv.uint32_t,
             # ── Input sensors ────────────────────────────────────────
-            cv.Optional(CONF_TEMPERATURE_SENSOR): cv.use_id(sensor.Sensor),
-            cv.Optional(CONF_HUMIDITY_SENSOR): cv.use_id(sensor.Sensor),
+            # Both are needed: the display only redraws once temperature AND humidity have a value.
+            cv.Required(CONF_TEMPERATURE_SENSOR): cv.use_id(sensor.Sensor),
+            cv.Required(CONF_HUMIDITY_SENSOR): cv.use_id(sensor.Sensor),
+            # No effect (signal bars are read live from the WiFi component); kept so old configs still validate.
             cv.Optional(CONF_WIFI_SIGNAL_SENSOR): cv.use_id(sensor.Sensor),
             cv.Optional(CONF_TIME_ID): cv.use_id(time_comp.RealTimeClock),
             # ── Icon binary_sensor overrides ─────────────────────────
@@ -141,7 +150,7 @@ CONFIG_SCHEMA = (
             cv.Optional(CONF_BATTERY_POWER_ENABLE): cv.use_id(
                 output.BinaryOutput
             ),
-            cv.Optional(CONF_BATTERY_DIVIDER, default=2.263): cv.positive_float,
+            cv.Optional(CONF_BATTERY_DIVIDER, default=3.0): cv.positive_float,
             cv.Optional(CONF_BATTERY_FULL_VOLTAGE, default=6.0): cv.float_,
             cv.Optional(CONF_BATTERY_EMPTY_VOLTAGE, default=4.0): cv.float_,
             cv.Optional(
@@ -172,15 +181,55 @@ CONFIG_SCHEMA = (
 )
 
 
-def _validate_battery_range(config):
+_BATTERY_HW_KEYS = (
+    CONF_BATTERY_ADC_SENSOR,
+    CONF_BATTERY_PRESENCE_SENSOR,
+    CONF_BATTERY_POWER_ENABLE,
+)
+_BATTERY_OUT_KEYS = (CONF_BATTERY_VOLTAGE, CONF_BATTERY_PERCENT, CONF_EXTERNAL_POWER)
+
+
+def _validate_battery(config):
     if config[CONF_BATTERY_FULL_VOLTAGE] <= config[CONF_BATTERY_EMPTY_VOLTAGE]:
         raise cv.Invalid(
             f"{CONF_BATTERY_FULL_VOLTAGE} must be greater than {CONF_BATTERY_EMPTY_VOLTAGE}"
         )
+    # Without all three hardware references read_battery_() silently does nothing.
+    if any(k in config for k in _BATTERY_HW_KEYS + _BATTERY_OUT_KEYS):
+        missing = [k for k in _BATTERY_HW_KEYS if k not in config]
+        if missing:
+            raise cv.Invalid(
+                "Battery monitoring needs all of "
+                + ", ".join(_BATTERY_HW_KEYS)
+                + f" (missing: {', '.join(missing)})"
+            )
+    if CONF_WIFI_SIGNAL_SENSOR in config:
+        _LOGGER.warning(
+            "shelly_ht_display: '%s' has no effect (signal bars are read live "
+            "from the WiFi component) and can be removed",
+            CONF_WIFI_SIGNAL_SENSOR,
+        )
     return config
 
 
-CONFIG_SCHEMA = cv.All(CONFIG_SCHEMA, _validate_battery_range)
+CONFIG_SCHEMA = cv.All(CONFIG_SCHEMA, _validate_battery)
+
+
+def _final_validate(config):
+    full = fv.full_config.get()
+    if (
+        "deep_sleep" in full
+        and config[CONF_WIFI_UPDATE_EVERY] > 0
+        and CONF_TIME_ID not in config
+    ):
+        _LOGGER.warning(
+            "shelly_ht_display: deep_sleep with wifi_update_every > 0 needs 'time_id'. "
+            "Without a clock the WiFi is never skipped and no time is shown."
+        )
+    return config
+
+
+FINAL_VALIDATE_SCHEMA = _final_validate
 
 
 async def to_code(config):

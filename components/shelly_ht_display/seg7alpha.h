@@ -3,7 +3,7 @@
 // seg7alpha — 7-Segment Alphabet (MIT-licensed alternative font)
 //
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 <YOUR NAME HERE>
+// Copyright (c) 2026 oxynatOr
 //
 // An unambiguous alpha-numeric 7-segment character set.
 // Every letter has a UNIQUE pattern that does not collide with any digit.

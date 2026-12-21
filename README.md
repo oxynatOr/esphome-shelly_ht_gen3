@@ -115,8 +115,6 @@ ota:
 
 The partition table is at `0xf000` on this device (Plug M Gen3: `0x10000`). The table in flash stays Shelly's; the CSV only makes ESPHome build against the same layout.
 
-#### Flashing via UART
-
 ## 🚀 Flashing
 
 > [!WARNING]

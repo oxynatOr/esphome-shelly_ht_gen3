@@ -12,8 +12,9 @@
 //
 // Defaults (verified on Shelly H&T Gen3, S3SN-0U12A):
 //   ADC: GPIO4, Presence: GPIO5, Power Enable: GPIO18
-//   Divider: 2.263, Range: 4.0V-6.0V (4xAA)
+//   Divider: 3.0, Range: 4.0V-6.0V (4xAA)
 
+#include <cmath>
 #include "esphome/core/component.h"
 #include "esphome/core/automation.h"
 #include "esphome/core/hal.h"
@@ -182,6 +183,21 @@ class ShellyHTDisplay : public PollingComponent {
   // Deep sleep WiFi optimization
   uint32_t wifi_update_every_{5};
   bool wifi_skipped_{false};
+  // No-WiFi wake: how long (ms since boot) to wait for a fresh sensor reading before
+  // falling back to the RTC-cached values.
+  static constexpr uint32_t SENSOR_WAIT_MS = 5000;
+  // WiFi wake: how long (ms since boot) to hold the frame for the connection / the sensor.
+  static constexpr uint32_t WIFI_WAIT_MS = 15000;
+  // Deep sleep: from this many wakes in a row without a reading, dashes replace the cached value.
+  static constexpr uint8_t SENSOR_MAX_MISSES = 3;
+  static constexpr int TEMP_INVALID = -32768;  // disp_temp_ value for "no reading"
+  bool sensor_miss_counted_{false};
+  // WiFi wake by timer: once everything is delivered, wait this long (states still being sent,
+  // values coming back from Home Assistant), then fire on_ready instead of using up run_duration.
+  static constexpr uint32_t WIFI_SETTLE_MS = 2000;
+  bool early_sleep_{false};       // timer wake with WiFi: on_ready is still to be fired
+  bool time_synced_{false};       // clock was synced during this wake
+  uint32_t wifi_done_since_{0};   // millis() when everything was delivered (0 = not yet)
 
   // Input sensors
   sensor::Sensor *temp_sensor_{nullptr};
@@ -202,7 +218,8 @@ class ShellyHTDisplay : public PollingComponent {
   voltage_sampler::VoltageSampler *batt_adc_{nullptr};
   binary_sensor::BinarySensor *batt_presence_{nullptr};
   output::BinaryOutput *batt_power_en_{nullptr};
-  float batt_divider_{2.263f};
+  float batt_divider_{3.0f};
+  float batt_pct_{NAN};  // last good reading of this boot (NaN = none / battery removed)
   float batt_v_full_{6.0f};
   float batt_v_empty_{4.0f};
   uint32_t batt_update_interval_{15000};  // default 15s
@@ -235,11 +252,13 @@ class ShellyHTDisplay : public PollingComponent {
 
   // Internal helpers
   void check_and_update_();
+  void check_wifi_wake_done_();
   void write_digit_(const DigitMap &d, uint8_t code);
   void write_number_(const DigitMap &d, int8_t n);
   uint8_t char_to_seg7_(char c);
   bool get_icon_state_(binary_sensor::BinarySensor *ext, bool default_val);
   bool wifi_connected_() const;
+  bool client_connected_() const;
 
   // Battery internals
   void read_battery_();
