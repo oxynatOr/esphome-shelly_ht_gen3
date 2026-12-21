@@ -73,10 +73,9 @@ Requirements:
 - The ESPHome build must use the Shelly **stock partition table**, so the image fits the
   layout on the device. Save the CSV below as `csv/HTG3-stock.csv` next to your YAML.
   The `partitions` and `CONFIG_PARTITION_TABLE_OFFSET` lines are already set in `config.yaml`.
-- `allow_partition_access: true` must be set in the `ota:` block for this first flash. It is commented
-  out in the example configs, because it lets OTA overwrite the bootloader and partition table:
-  uncomment it for the first build, then **comment it out again and update once more**. Keep an
-  OTA `password` set.
+- `allow_partition_access: true` must be set in the `ota:` block (already set in the example configs).
+  ESPHome needs it to update the bootloader over OTA later. It also allows OTA to overwrite the
+  partition table, so always keep an OTA `password` set.
 
 ```csv
 # Shelly H&T Gen3 stock partition table (read from the official 2.0.1 package, partition-table.bin at 0xf000).

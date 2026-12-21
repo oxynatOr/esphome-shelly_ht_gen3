@@ -109,11 +109,11 @@ esp32:
 
 ota:
   - platform: esphome
-    allow_partition_access: true   # first flash only
+    allow_partition_access: true
     password: !secret ota_password
 ```
 
-> **Security:** `allow_partition_access: true` lets OTA overwrite the bootloader and partition table. It is only needed for the first flash from the stock firmware. It is commented out in the example configs. Once ESPHome runs, remove it from your YAML and update once more over OTA. Always set an OTA `password`.
+> **Security:** ESPHome needs `allow_partition_access: true` to update the bootloader over OTA later, so it is set in the example configs. It also allows OTA to overwrite the partition table: always set an OTA `password`.
 
 The partition table is at `0xf000` on this device (Plug M Gen3: `0x10000`). The table in flash stays Shelly's; the CSV only makes ESPHome build against the same layout.
 

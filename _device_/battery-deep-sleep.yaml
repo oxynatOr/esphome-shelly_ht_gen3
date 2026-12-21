@@ -43,9 +43,9 @@ api:
 ota:
   - platform: esphome
     password: !secret ota_password
-    # Uncomment ONLY for the first flash from the Shelly stock firmware, then comment it out again
-    # and update once more: it lets OTA overwrite the bootloader and the partition table.
-    # allow_partition_access: true
+    # Needed with Free-Shelly-OTA: lets ESPHome update the bootloader over OTA later.
+    # It also allows OTA to overwrite the partition table, so always keep the password set.
+    allow_partition_access: true
 
 time:
   - platform: sntp
