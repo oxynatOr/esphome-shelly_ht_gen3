@@ -51,6 +51,7 @@ external_components:
 
 logger:
   level: DEBUG
+  hardware_uart: UART0  # TXD/RXD pads; the default (USB-JTAG) shares GPIO18 with the battery measurement
 
 wifi:
   ssid: !secret wifi_ssid
@@ -65,8 +66,10 @@ api:
 
 ota:
   - platform: esphome
-    allow_partition_access: true   # first flash from stock only, remove afterwards
-    password: !secret ota_password
+    # Needed with Free-Shelly-OTA: lets ESPHome update the bootloader over OTA later.
+    # It also allows OTA to overwrite the partition table, so keep the encryption on.
+    allow_partition_access: true
+    encryption:  # uses the key from api: encryption: (ESPHome 2026.9.0 or newer), replaces password:
     on_begin:
       - lambda: id(display).show_ota_begin();
     on_progress:

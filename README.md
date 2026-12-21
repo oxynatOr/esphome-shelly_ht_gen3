@@ -32,7 +32,7 @@ Battery-powered WiFi temperature & humidity sensor with a segment E-Paper displa
 - 🔤 **Siekoo Font** — Confusion-free 7-segment alphabet (0/O, 1/I, 5/S, 2/Z distinct)
 - ⚡ **Deep Sleep** — Optimized for battery operation
 - 🔋 **Battery Monitoring** — Voltage divider ADC + presence detection
-- 🎛️ **Button Actions** — Short press = refresh · Double = ghost clear · Long (3s) = reboot
+- 🎛️ **Button Actions** — Set up in YAML, see [`docu/esphome.yaml`](docu/esphome.yaml): short press = update · double = ghost clear · long (3s) = reboot
 - 🎨 **3 Font Options** — `siekoo`, `seg7alpha`, `classic`
 
 ---
@@ -62,6 +62,7 @@ Battery-powered WiFi temperature & humidity sensor with a segment E-Paper displa
 | Button | GPIO0 | XTAL_32K_P, pull-up |
 | Battery ADC | GPIO4 | Via voltage divider |
 | Battery presence | GPIO5 | HIGH when battery connected |
+| USB detect | GPIO8 | HIGH = USB connected (not used by the component) |
 | Battery power enable | GPIO18 | Enables power-path for battery |
 | Power Rail ADC | GPIO2 | Via voltage divider |
 
@@ -109,9 +110,10 @@ esp32:
 ota:
   - platform: esphome
     allow_partition_access: true
+    encryption:   # uses the key from api: encryption:
 ```
 
-> **Security:** `allow_partition_access: true` lets OTA overwrite the bootloader and partition table. It is only needed for the first flash from the stock firmware. Remove it from your YAML and OTA once ESPHome runs, and always set an OTA `password` (see `_device_/config.yaml`).
+> **Security:** ESPHome needs `allow_partition_access: true` to update the bootloader over OTA later, so it is set in the example configs. It also allows OTA to overwrite the partition table, so keep `encryption:` on: only somebody with the API key can upload then. It needs ESPHome 2026.9.0 or newer and replaces `password:`. If your device still runs an older build with a password, see [Switching from an OTA password](_device_/index.md#switching-from-an-ota-password).
 
 The partition table is at `0xf000` on this device (Plug M Gen3: `0x10000`). The table in flash stays Shelly's; the CSV only makes ESPHome build against the same layout.
 
@@ -153,7 +155,7 @@ esphome compile shelly-ht-gen3.yaml
 The factory binary is located at:
 
 ```
-.esphome/build/shelly-ht-gen3/.pioenvs/shelly-ht-gen3/firmware-factory.bin
+.esphome/build/shelly-ht-gen3/build/firmware.factory.bin
 ```
 
 </details>
@@ -164,7 +166,7 @@ The factory binary is located at:
 
 ```bash
 esptool.py --chip esp32c3 --port /dev/ttyUSB0 --baud 460800 \
-  write_flash 0x0 firmware-factory.bin
+  write_flash 0x0 firmware.factory.bin
 ```
 
 </details>
@@ -249,8 +251,8 @@ These are reserved/unused COM/SEG lines in the UC8119 that have no corresponding
 ## 📝 Notes
 
 - 🧠 **Shared I2C bus:** The display layer reads sensor values from **RAM** (no I2C), so sensor reads and display writes never collide.
-- 🎛️ **Button actions:**
-  - **Short press** → force refresh
+- 🎛️ **Button actions** (part of [`docu/esphome.yaml`](docu/esphome.yaml), not built into the component):
+  - **Short press** → update now (the panel only refreshes if the content changed)
   - **Double click** → ghost clear
   - **Long press (3s)** → reboot
   - In Deep-Sleep → acts as **Wake-Up button**
