@@ -189,14 +189,23 @@ automatically via the `battery_power_enable` output.
 
 The component auto-detects deep sleep mode from the YAML config:
 
-- **WiFi wake** (every Nth cycle): Full boot, SNTP time sync (~5s)
-- **Non-WiFi wake** (other cycles): No WiFi, system clock, fast (~1.5s to ~6s: it waits up to 5 s
-  for a fresh SHT31 reading and falls back to the cached value after that)
-- **USB connected:** Deep sleep prevented, always-on mode
-- **Button press (GPIO0):** Wakes device from deep sleep
+- **WiFi wake** (every Nth cycle): Full boot, SNTP time sync. Ends about 2 s after the display is drawn,
+  the clock is synced and Home Assistant (or the MQTT broker) is connected; `run_duration` is the
+  upper limit if one of them is not reachable
+- **Non-WiFi wake** (other cycles): No WiFi, system clock, fast. It waits up to 5 s for
+  a fresh SHT31 reading and falls back to the cached value after that. The `component.update` in
+  `on_boot` requests the reading right away; without it the first one comes at a random time within 5 s
+- **No batteries inserted (USB powered):** Deep sleep prevented, always-on mode. When batteries are
+  inserted later, the `on_press` handler of `batt_presence` allows deep sleep again, so the device
+  does not stay awake on batteries after USB is unplugged. Keep that handler in your own YAML.
+- **Sensor failure:** the first two wakes without a reading show the cached value, from the third one
+  on the display shows dashes (`---` / `--`) until the sensor answers again.
+- **Button press (GPIO0):** Wakes device from deep sleep with WiFi and keeps it awake for the full
+  `run_duration`. Use this for OTA updates
 
-The `on_ready` trigger fires after non-WiFi display updates, allowing
-the YAML to control when to enter deep sleep. The `on_shutdown` handler
+The `on_ready` trigger fires when a timer wake has done its work (with and without WiFi), allowing
+the YAML to control when to enter deep sleep. `deep_sleep.enter` ignores `deep_sleep.prevent`: if you
+keep the device awake with a switch or from Home Assistant, check that condition in `on_ready`. The `on_shutdown` handler
 saves the framebuffer to RTC memory, enabling partial refresh on the
 next wake (no white flash).
 
@@ -206,8 +215,11 @@ next wake (no white flash).
   and the battery must be at least 35 %. UART flashing remains available as a fallback.
 - **Clock drift in deep sleep:** the board has no 32 kHz crystal, so the clock runs on the internal RC
   oscillator between SNTP syncs. With `wifi_update_every: 20` it can be off by a minute or more.
-- **Display range:** below -9.9 °C the value is clamped to -9.9 (the minus sign uses the tens digit).
+- **Display range:** from -10 down and from 100 up (°F) the temperature is shown in whole degrees
+  without a decimal point, because the panel only has three digits.
   With `time_format: 12h` and `am_pm_indicator: leading_zero`, AM and PM cannot be told apart at 10, 11 and 12 o'clock.
+- **Sensor failure in always-on mode:** dashes are only shown if the sensor reports NaN. The SHT31
+  driver publishes nothing when a read fails, so there the last value stays on the display.
 - **`wifi_signal_sensor` has no effect:** the signal bars are read live from the WiFi component.
 - **Battery percentage accuracy:** The voltage-to-percentage mapping
   may need calibration for your battery chemistry and temperature.

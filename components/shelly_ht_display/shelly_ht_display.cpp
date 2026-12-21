@@ -3,6 +3,12 @@
 #ifdef USE_WIFI
 #include "esphome/components/wifi/wifi_component.h"
 #endif
+#ifdef USE_API
+#include "esphome/components/api/api_server.h"
+#endif
+#ifdef USE_MQTT
+#include "esphome/components/mqtt/mqtt_client.h"
+#endif
 #include "esphome/components/uc8119/uc8119.h"
 #include <cmath>
 #include <sys/time.h>
@@ -33,6 +39,13 @@ static const uint32_t RTC_STATE_MAGIC = 0x53544154;  // "STAT"
 static RTC_DATA_ATTR uint8_t rtc_batt_pct_plus1;
 #else
 static uint8_t rtc_batt_pct_plus1;
+#endif
+
+// Consecutive wakes without a usable sensor reading (0 = last wake was fine)
+#ifdef USE_ESP32
+static RTC_DATA_ATTR uint8_t rtc_sensor_misses;
+#else
+static uint8_t rtc_sensor_misses;
 #endif
 
 namespace esphome {
@@ -192,31 +205,47 @@ bool ShellyHTDisplay::get_icon_state_(binary_sensor::BinarySensor *ext, bool def
 // ── High-level display API ─────────────────────────────────────
 
 void ShellyHTDisplay::show_temperature(float t, bool f) {
-  float v = f ? t * 9.0f / 5.0f + 32.0f : t;
-  bool neg = v < 0; float a = std::abs(v);
-  // Negative values only have 2 digits (sign occupies the tens digit)
-  float max_abs = neg ? 9.9f : 99.9f;
-  if (a > max_abs) a = max_abs;
-  int val = (int)roundf(a * 10.0f);
-  if (val == 0) neg = false;  // -0.04 rounds to 0.0: no minus sign
-  int tens = val / 100, ones = (val / 10) % 10, dec = val % 10;
+  if (!std::isfinite(t)) {
+    // No valid reading: "---"
+    this->write_digit_(DIG_D1, S7_MINUS);
+    this->write_digit_(DIG_D2, S7_MINUS);
+    this->write_digit_(DIG_D3, S7_MINUS);
+    this->show_dp(false);
+  } else {
+    float v = f ? t * 9.0f / 5.0f + 32.0f : t;
+    bool neg = v < 0; float a = std::abs(v);
+    // The sign occupies the first digit, so only two digits are left for negative values
+    float max_abs = neg ? 99.0f : 999.0f;
+    if (a > max_abs) a = max_abs;
+    int val = (int)roundf(a * 10.0f);
+    if (val == 0) neg = false;  // -0.04 rounds to 0.0: no minus sign
+    // Too wide for one decimal place (-10 and below, 100 and above): whole degrees, no point
+    bool whole = val > (neg ? 99 : 999);
+    if (whole) val = (int)roundf(a);
+    int d1 = val / 100, d2 = (val / 10) % 10, d3 = val % 10;
 
-  if (neg) this->write_digit_(DIG_D1, S7_MINUS);
-  else if (tens > 0) this->write_number_(DIG_D1, tens);
-  else this->write_digit_(DIG_D1, S7_BLANK);
-  this->write_number_(DIG_D2, ones);
-  this->write_number_(DIG_D3, dec);
-  this->show_dp(true);
+    if (neg) this->write_digit_(DIG_D1, S7_MINUS);
+    else if (d1 > 0) this->write_number_(DIG_D1, d1);
+    else this->write_digit_(DIG_D1, S7_BLANK);
+    this->write_number_(DIG_D2, d2);
+    this->write_number_(DIG_D3, d3);
+    this->show_dp(!whole);
+  }
   this->show_degree(true);
   char unit_c = (this->font_ == FONT_SIEKOO) ? '(' : 'C';
   this->show_unit(f ? 'F' : unit_c);
 }
 
 void ShellyHTDisplay::show_humidity(int h) {
-  if (h < 0) h = 0;
-  if (h > 99) h = 99;
-  this->write_digit_(DIG_H1, h / 10 > 0 ? S7_NUM[h / 10] : S7_BLANK);
-  this->write_number_(DIG_H2, h % 10);
+  if (h < 0) {
+    // No valid reading: "--"
+    this->write_digit_(DIG_H1, S7_MINUS);
+    this->write_digit_(DIG_H2, S7_MINUS);
+  } else {
+    if (h > 99) h = 99;
+    this->write_digit_(DIG_H1, h / 10 > 0 ? S7_NUM[h / 10] : S7_BLANK);
+    this->write_number_(DIG_H2, h % 10);
+  }
   this->show_percent(true);
 }
 
@@ -364,13 +393,19 @@ void ShellyHTDisplay::show_ota_error() {
 // ── Internal state machine ─────────────────────────────────────
 
 #ifdef USE_WIFI
-// Signal bars from RSSI (dBm)
-static uint8_t rssi_to_bars_(int rssi) {
-  if (rssi > -50) return 4;
-  if (rssi > -65) return 3;
-  if (rssi > -75) return 2;
-  if (rssi > -85) return 1;
-  return 0;
+// Signal bars from RSSI (dBm). prev = bars currently shown (-1 = none): the RSSI must pass a
+// threshold by RSSI_HYSTERESIS before the bars change, otherwise a value that hovers around
+// a threshold would redraw the e-paper every second.
+static const int RSSI_HYSTERESIS = 4;
+static int rssi_to_bars_(int rssi, int prev) {
+  static const int THRESHOLDS[] = {-85, -75, -65, -50};
+  int bars = 0;
+  for (int i = 0; i < 4; i++) {
+    int limit = THRESHOLDS[i];
+    if (prev >= 0) limit += (i < prev) ? -RSSI_HYSTERESIS : RSSI_HYSTERESIS;
+    if (rssi > limit) bars = i + 1;
+  }
+  return bars;
 }
 #endif
 
@@ -382,6 +417,41 @@ bool ShellyHTDisplay::wifi_connected_() const {
 #endif
 }
 
+// Is somebody there to receive the values? True if neither API nor MQTT is configured.
+bool ShellyHTDisplay::client_connected_() const {
+#if defined(USE_API) || defined(USE_MQTT)
+#ifdef USE_API
+  // Only clients that subscribed to states (Home Assistant), not a log viewer
+  if (api::global_api_server != nullptr && api::global_api_server->is_connected(true)) return true;
+#endif
+#ifdef USE_MQTT
+  if (mqtt::global_mqtt_client != nullptr && mqtt::global_mqtt_client->is_connected()) return true;
+#endif
+  return false;
+#else
+  return true;
+#endif
+}
+
+// WiFi wake: fire on_ready as soon as the frame is drawn, the clock is synced and the values are
+// delivered. If that never happens (router or Home Assistant down), run_duration ends the wake.
+void ShellyHTDisplay::check_wifi_wake_done_() {
+  if (!this->early_sleep_ || this->ota_active_) return;
+  bool done = this->disp_temp_ != -999 && this->wifi_connected_() &&
+              (this->time_ == nullptr || this->time_synced_) && this->client_connected_() &&
+              (this->batt_presence_ == nullptr || this->is_battery_present());
+  if (!done) {
+    this->wifi_done_since_ = 0;
+    return;
+  }
+  uint32_t now = millis();
+  if (this->wifi_done_since_ == 0) this->wifi_done_since_ = now;
+  if (now - this->wifi_done_since_ < WIFI_SETTLE_MS) return;
+  this->early_sleep_ = false;  // once per wake
+  ESP_LOGI(TAG, "WiFi wake done after %lu ms", (unsigned long) now);
+  this->on_ready_trigger_.trigger();
+}
+
 void ShellyHTDisplay::check_and_update_() {
   if (this->ota_active_) return;
   if (!this->display_ || !this->display_->is_ready()) return;
@@ -390,7 +460,7 @@ void ShellyHTDisplay::check_and_update_() {
   // Otherwise globe and bars are drawn with the pre-connect defaults, and the
   // deep-sleep run_duration can end before any later redraw happens.
   bool wifi_up = this->wifi_connected_();
-  if (!this->wifi_skipped_ && !wifi_up && millis() < 15000) return;
+  if (!this->wifi_skipped_ && !wifi_up && millis() < WIFI_WAIT_MS) return;
 
   bool has_t = this->temp_sensor_ && this->temp_sensor_->has_state();
   bool has_h = this->humi_sensor_ && this->humi_sensor_->has_state();
@@ -406,16 +476,32 @@ void ShellyHTDisplay::check_and_update_() {
     new_temp = (int)roundf(this->temp_sensor_->state * 10.0f);
     new_humi = (int)roundf(this->humi_sensor_->state);
     raw_temp = this->temp_sensor_->state;
-  } else if (this->wifi_skipped_ && rtc_state_magic == RTC_STATE_MAGIC) {
+    rtc_sensor_misses = 0;
+    this->sensor_miss_counted_ = false;
+  } else if (this->deep_sleep_mode_) {
     // A polling sensor's first update comes up to ~5 s after boot. Give it that long before
     // showing the cached value, otherwise this wake would always display the previous cycle.
-    if (millis() < SENSOR_WAIT_MS) return;
-    new_temp = rtc_saved_temp;
-    new_humi = rtc_saved_humi;
-    raw_temp = rtc_saved_temp / 10.0f;
-    ESP_LOGD(TAG, "Sensor not ready, using RTC: %.1fC %d%%", raw_temp, new_humi);
+    if (millis() < (this->wifi_skipped_ ? SENSOR_WAIT_MS : WIFI_WAIT_MS)) return;
+    if (!this->sensor_miss_counted_) {  // count once per wake
+      this->sensor_miss_counted_ = true;
+      if (rtc_sensor_misses < UINT8_MAX) rtc_sensor_misses++;
+      ESP_LOGW(TAG, "No sensor reading in this wake (%u in a row)", (unsigned) rtc_sensor_misses);
+    }
+    if (rtc_state_magic == RTC_STATE_MAGIC && rtc_sensor_misses < SENSOR_MAX_MISSES) {
+      new_temp = rtc_saved_temp;
+      new_humi = rtc_saved_humi;
+      raw_temp = rtc_saved_temp / 10.0f;
+    } else {
+      new_temp = TEMP_INVALID;  // sensor looks dead: show dashes instead of an old value
+      new_humi = -1;
+      raw_temp = NAN;
+    }
+  } else if (has_t && has_h) {
+    new_temp = TEMP_INVALID;  // the sensor itself reports "no value" (NaN)
+    new_humi = -1;
+    raw_temp = NAN;
   } else {
-    return;
+    return;  // always-on: still waiting for the first reading
   }
 
   // Time: always read from ESP32 system clock (persists across deep sleep)
@@ -429,7 +515,7 @@ void ShellyHTDisplay::check_and_update_() {
   if (!this->wifi_skipped_ && wifi_up) {
     new_wifi = true;
 #ifdef USE_WIFI
-    new_bars = rssi_to_bars_(wifi::global_wifi_component->wifi_rssi());
+    new_bars = rssi_to_bars_(wifi::global_wifi_component->wifi_rssi(), this->disp_wifi_ ? this->disp_bars_ : -1);
 #endif
   }
 
@@ -476,7 +562,7 @@ void ShellyHTDisplay::check_and_update_() {
   if (!changed) return;
 
   ESP_LOGD(TAG, "Update: %.1fC %d%% %02d:%02d batt:%d sig:%d wifi:%d frost:%d%s",
-           new_temp / 10.0f, new_humi, new_hour, new_min, new_batt, new_bars,
+           raw_temp, new_humi, new_hour, new_min, new_batt, new_bars,
            new_wifi, new_frost, this->wifi_skipped_ ? " [no-wifi]" : "");
 
   this->disp_temp_ = new_temp;       this->disp_humi_ = new_humi;
@@ -488,8 +574,8 @@ void ShellyHTDisplay::check_and_update_() {
   this->disp_calendar_ = new_calendar; this->disp_arrow_ = new_arrow;
   this->disp_batt_ = new_batt;
 
-  // Cache sensor data to RTC for fast non-WiFi wakes
-  this->save_state_to_rtc_();
+  // Cache sensor data to RTC for fast non-WiFi wakes (real readings only)
+  if (sensors_ok) this->save_state_to_rtc_();
 
   // Build framebuffer
   this->display_->clear();
@@ -540,14 +626,18 @@ void ShellyHTDisplay::setup() {
 
   // 2. GPIO wake detection (button press)
   bool gpio_wake = false;
+  bool timer_wake = false;
 #ifdef USE_ESP32
   if (this->deep_sleep_mode_) {
 #if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(6, 0, 0)
     // IDF 6 returns a bitmap of all wakeup sources
-    gpio_wake = (esp_sleep_get_wakeup_causes() &
+    uint32_t causes = esp_sleep_get_wakeup_causes();
+    timer_wake = (causes & BIT(ESP_SLEEP_WAKEUP_TIMER)) != 0;
+    gpio_wake = (causes &
                  (BIT(ESP_SLEEP_WAKEUP_GPIO) | BIT(ESP_SLEEP_WAKEUP_EXT0) | BIT(ESP_SLEEP_WAKEUP_EXT1))) != 0;
 #else
     auto cause = esp_sleep_get_wakeup_cause();
+    timer_wake = cause == ESP_SLEEP_WAKEUP_TIMER;
     gpio_wake = (cause == ESP_SLEEP_WAKEUP_GPIO ||
                  cause == ESP_SLEEP_WAKEUP_EXT0 ||
                  cause == ESP_SLEEP_WAKEUP_EXT1);
@@ -594,6 +684,9 @@ void ShellyHTDisplay::setup() {
     }
   }
 
+  // First boot and button wakes keep the full run_duration (time for OTA / Home Assistant)
+  this->early_sleep_ = this->deep_sleep_mode_ && timer_wake && !gpio_wake && !this->wifi_skipped_;
+
   ESP_LOGI(TAG, "Ready (%s, power=%s)",
            this->deep_sleep_mode_ ? "deep-sleep" : "always-on",
            this->is_battery_present() ? "battery" : "USB");
@@ -605,6 +698,7 @@ void ShellyHTDisplay::setup() {
     this->time_->add_on_time_sync_callback([this]() {
       int h, m;
       if (this->get_system_time_(h, m)) {
+        this->time_synced_ = true;
         ESP_LOGI(TAG, "Time synced: %02d:%02d, forcing display update", h, m);
         this->force_refresh();
         this->check_and_update_();
@@ -621,6 +715,7 @@ void ShellyHTDisplay::update() {
     this->read_battery_();
   }
   this->check_and_update_();
+  this->check_wifi_wake_done_();
 }
 
 void ShellyHTDisplay::dump_config() {

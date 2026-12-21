@@ -15,7 +15,7 @@ api_key: "w4uFZeAQe+oc9a9XnqNJVWJ1gGwtlUWfqVAn1IkbBhg="
 ota_password: test
 S
 cd /work
-export ESPHOME_DATA_DIR=/cache/data ESPHOME_ESP_IDF_PREFIX=/cache/idf HOME=/cache/home
+export ESPHOME_ESP_IDF_PREFIX=/cache/idf HOME=/cache/home
 status=0
 for f in ok_*.yaml; do
   if esphome config "$f" >/tmp/out.log 2>&1; then echo "PASS config $f"; else echo "FAIL config $f (should validate)"; tail -20 /tmp/out.log; status=1; fi
@@ -29,6 +29,8 @@ done
 if [ "${SKIP_COMPILE:-0}" != "1" ]; then
   for f in ok_*.yaml; do
     n=${f%.yaml}
+    # One build directory per test: a shared one keeps the sdkconfig of the previous test and breaks the build
+    export ESPHOME_DATA_DIR="/cache/data/$n"
     esphome compile "$f" >/tmp/c.log 2>&1
     if grep -q 'Successfully compiled' /tmp/c.log; then echo "PASS compile $n"
     else echo "FAIL compile $n"; grep -E 'rror' /tmp/c.log | head -15; tail -5 /tmp/c.log; status=1; fi

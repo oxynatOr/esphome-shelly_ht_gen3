@@ -1,5 +1,10 @@
 esphome:
   name: htg3-test
+  on_boot:
+    priority: -200
+    then:
+      # Measure right away: the first poll of the sensor comes up to 5 s after boot
+      - component.update: sht31
 esp32:
   board: esp32-c3-devkitm-1
   variant: ESP32C3
@@ -26,6 +31,7 @@ uc8119:
   enable_pin: GPIO10
 sensor:
   - platform: sht3xd
+    id: sht31
     address: 0x44
     temperature:
       id: temp_sensor
@@ -57,6 +63,17 @@ binary_sensor:
       number: GPIO5
       inverted: true
     internal: true
+    # Batteries inserted / removed while running (on_boot only covers the state at boot).
+    # No filters here: the display component needs the state already during setup.
+    on_press:
+      - delay: 5s
+      - if:
+          condition:
+            binary_sensor.is_on: batt_presence
+          then:
+            - deep_sleep.allow: deep_sleep_ctrl
+    on_release:
+      - deep_sleep.prevent: deep_sleep_ctrl
 deep_sleep:
   id: deep_sleep_ctrl
   run_duration: 30s
