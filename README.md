@@ -61,7 +61,7 @@ Battery-powered WiFi temperature & humidity sensor with a segment E-Paper displa
 | Enable | GPIO10 | Display power gate, HIGH = on |
 | Button | GPIO0 | XTAL_32K_P, pull-up |
 | Battery ADC | GPIO4 | Via voltage divider |
-| Battery presence | GPIO5 | HIGH when battery connected |
+| Battery presence | GPIO5 | LOW = running on batteries, HIGH = running on USB (also with batteries inserted) |
 | USB detect | GPIO8 | HIGH = USB connected (not used by the component) |
 | Battery power enable | GPIO18 | Enables power-path for battery |
 | Power Rail ADC | GPIO2 | Via voltage divider |
@@ -92,7 +92,7 @@ Battery-powered WiFi temperature & humidity sensor with a segment E-Paper displa
 Flashing over the air is possible with the [**ShellyOTA**](https://github.com/oxynatOr/free-shelly-ota) script.
 
 - Tested against stock firmware **2.0.1**.
-- The **battery must be at least 35 %**, otherwise the update is refused.
+- The **battery must be at least 30 %**, otherwise the update is refused.
 - The build must use the stock partition table so the image fits the layout on the device. Copy [`docu/csv/HTG3-stock.csv`](docu/csv/HTG3-stock.csv) next to your YAML and set:
 
 ```yaml

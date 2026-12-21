@@ -26,7 +26,7 @@ E-Paper segment display with 91 active segments, 10 digits and 13 icons.
 | GPIO2 | Power Rail ADC | Reads regulated 3.3V rail, not battery |
 | GPIO3 | I2C SCL | 100kHz, external pull-up on FPC |
 | GPIO4 | Battery ADC | Via voltage divider (÷3), GPIO18 enable |
-| GPIO5 | Battery Presence | HIGH when batteries are connected |
+| GPIO5 | Battery Presence | LOW=running on batteries, HIGH=running on USB |
 | GPIO6 | UC8119 BUSY_N | LOW=busy, external pull-up on FPC |
 | GPIO7 | UC8119 RESET_N | Active LOW, 10ms pulse |
 | GPIO8 | USB Detect | HIGH=USB connected, LOW=battery |
@@ -69,7 +69,7 @@ The device can be flashed in two ways:
 Requirements:
 
 - Stock firmware **2.0.1** (tested). Other versions are untested.
-- Battery level of at least **35 %**, otherwise the update is refused.
+- Battery level of at least **30 %**, otherwise the update is refused.
 - The ESPHome build must use the Shelly **stock partition table**, so the image fits the
   layout on the device. Save the CSV below as `csv/HTG3-stock.csv` next to your YAML.
   The `partitions` and `CONFIG_PARTITION_TABLE_OFFSET` lines are already set in `config.yaml`.
@@ -201,7 +201,8 @@ automatically via the `battery_power_enable` output.
 - **4× AA (LR6):** 4.0V (empty) to ~6.4V (fresh). Defaults are `battery_empty_voltage: 4.0` and
   `battery_full_voltage: 6.0`; the default for `battery_divider` is the measured value 3.0
 - **ADC range:** ~1.33V to ~2.13V after divider
-- **GPIO5:** Battery presence (HIGH when connected)
+- **GPIO5:** Power source: LOW when running on batteries, HIGH when running on USB, also with batteries
+  inserted. The example configs therefore use `inverted: true`
 - **GPIO8:** USB detection (HIGH when USB connected)
 
 ## Deep Sleep Behavior
@@ -214,9 +215,9 @@ The component auto-detects deep sleep mode from the YAML config:
 - **Non-WiFi wake** (other cycles): No WiFi, system clock, fast. It waits up to 5 s for
   a fresh SHT31 reading and falls back to the cached value after that. The `component.update` in
   `on_boot` requests the reading right away; without it the first one comes at a random time within 5 s
-- **No batteries inserted (USB powered):** Deep sleep prevented, always-on mode. When batteries are
-  inserted later, the `on_press` handler of `batt_presence` allows deep sleep again, so the device
-  does not stay awake on batteries after USB is unplugged. Keep that handler in your own YAML.
+- **USB powered (with or without batteries inserted):** Deep sleep prevented, always-on mode, battery icon
+  hidden. When USB is unplugged and the device goes on with batteries, the `on_press` handler of
+  `batt_presence` allows deep sleep again. Keep that handler in your own YAML.
 - **Sensor failure:** the first two wakes without a reading show the cached value, from the third one
   on the display shows dashes (`---` / `--`) until the sensor answers again.
 - **Button press (GPIO0):** Wakes device from deep sleep with WiFi and keeps it awake for the full
@@ -231,7 +232,7 @@ next wake (no white flash).
 ## Known Limitations
 
 - **OTA from Shelly firmware needs ShellyOTA:** Only tested with stock firmware 2.0.1 
-  and the battery must be at least 35 %. UART flashing remains available as a fallback.
+  and the battery must be at least 30 %. UART flashing remains available as a fallback.
 - **Clock drift in deep sleep:** the board has no 32 kHz crystal, so the clock runs on the internal RC
   oscillator between SNTP syncs. With `wifi_update_every: 20` it can be off by a minute or more.
 - **Display range:** from -10 down and from 100 up (°F) the temperature is shown in whole degrees
