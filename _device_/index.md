@@ -69,7 +69,7 @@ The device can be flashed in two ways:
 Requirements:
 
 - Stock firmware **2.0.1** (tested). Other versions are untested.
-- Battery level of at least **35 %**, otherwise the update is refused.
+- Battery level of at least **30 %**, otherwise the update is refused.
 - The ESPHome build must use the Shelly **stock partition table**, so the image fits the
   layout on the device. Save the CSV below as `csv/HTG3-stock.csv` next to your YAML.
   The `partitions` and `CONFIG_PARTITION_TABLE_OFFSET` lines are already set in `config.yaml`.
@@ -232,7 +232,7 @@ next wake (no white flash).
 ## Known Limitations
 
 - **OTA from Shelly firmware needs ShellyOTA:** Only tested with stock firmware 2.0.1 
-  and the battery must be at least 35 %. UART flashing remains available as a fallback.
+  and the battery must be at least 30 %. UART flashing remains available as a fallback.
 - **Clock drift in deep sleep:** the board has no 32 kHz crystal, so the clock runs on the internal RC
   oscillator between SNTP syncs. With `wifi_update_every: 20` it can be off by a minute or more.
 - **Display range:** from -10 down and from 100 up (°F) the temperature is shown in whole degrees

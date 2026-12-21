@@ -92,7 +92,7 @@ Battery-powered WiFi temperature & humidity sensor with a segment E-Paper displa
 Flashing over the air is possible with the [**ShellyOTA**](https://github.com/oxynatOr/free-shelly-ota) script.
 
 - Tested against stock firmware **2.0.1**.
-- The **battery must be at least 35 %**, otherwise the update is refused.
+- The **battery must be at least 30 %**, otherwise the update is refused.
 - The build must use the stock partition table so the image fits the layout on the device. Copy [`docu/csv/HTG3-stock.csv`](docu/csv/HTG3-stock.csv) next to your YAML and set:
 
 ```yaml
