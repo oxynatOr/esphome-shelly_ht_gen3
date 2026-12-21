@@ -68,14 +68,15 @@ The device can be flashed in two ways:
 
 Requirements:
 
-- Stock firmware **2.0.1** or **2.0.2** (tested). Other versions are untested.
+- Stock firmware **2.0.1** (tested). Other versions are untested.
 - Battery level of at least **35 %**, otherwise the update is refused.
 - The ESPHome build must use the Shelly **stock partition table**, so the image fits the
   layout on the device. Save the CSV below as `csv/HTG3-stock.csv` next to your YAML.
   The `partitions` and `CONFIG_PARTITION_TABLE_OFFSET` lines are already set in `config.yaml`.
-- `allow_partition_access: true` must be set in the `ota:` block (already set in `config.yaml`).
-  It lets OTA overwrite the bootloader and partition table, so **remove it again after the first
-  ESPHome flash** and keep an OTA `password` set.
+- `allow_partition_access: true` must be set in the `ota:` block for this first flash. It is commented
+  out in the example configs, because it lets OTA overwrite the bootloader and partition table:
+  uncomment it for the first build, then **comment it out again and update once more**. Keep an
+  OTA `password` set.
 
 ```csv
 # Shelly H&T Gen3 stock partition table (read from the official 2.0.1 package, partition-table.bin at 0xf000).
@@ -121,7 +122,7 @@ esptool.py --chip esp32c3 --port /dev/ttyUSB0 --baud 460800 \
 ```bash
 esphome compile shelly-ht-gen3.yaml
 esptool.py --chip esp32c3 --port /dev/ttyUSB0 --baud 460800 \
-  write_flash 0x0 .esphome/build/shelly-ht-gen3/.pioenvs/shelly-ht-gen3/firmware-factory.bin
+  write_flash 0x0 .esphome/build/shelly-ht-gen3/build/firmware.factory.bin
 ```
 
 ## Basic Configuration (USB Powered)

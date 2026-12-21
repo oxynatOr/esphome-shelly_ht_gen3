@@ -30,6 +30,7 @@ esp32:
       enable_ota_rollback: false
 
 logger:
+  hardware_uart: UART0  # TXD/RXD pads; the default (USB-JTAG) shares GPIO18 with the battery measurement
 
 wifi:
   ssid: !secret wifi_ssid
@@ -42,9 +43,9 @@ api:
 ota:
   - platform: esphome
     password: !secret ota_password
-    # Only needed for the FIRST flash from the Shelly stock firmware (partition access).
-    # Remove it again afterwards, it lets OTA overwrite bootloader and partition table.
-    allow_partition_access: true
+    # Uncomment ONLY for the first flash from the Shelly stock firmware, then comment it out again
+    # and update once more: it lets OTA overwrite the bootloader and the partition table.
+    # allow_partition_access: true
 
 time:
   - platform: sntp

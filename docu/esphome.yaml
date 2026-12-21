@@ -51,6 +51,7 @@ external_components:
 
 logger:
   level: DEBUG
+  hardware_uart: UART0  # TXD/RXD pads; the default (USB-JTAG) shares GPIO18 with the battery measurement
 
 wifi:
   ssid: !secret wifi_ssid
@@ -65,7 +66,9 @@ api:
 
 ota:
   - platform: esphome
-    allow_partition_access: true   # first flash from stock only, remove afterwards
+    # Uncomment ONLY for the first flash from the Shelly stock firmware, then comment it out again
+    # and update once more: it lets OTA overwrite the bootloader and the partition table.
+    # allow_partition_access: true
     password: !secret ota_password
     on_begin:
       - lambda: id(display).show_ota_begin();
