@@ -61,7 +61,7 @@ Battery-powered WiFi temperature & humidity sensor with a segment E-Paper displa
 | Enable | GPIO10 | Display power gate, HIGH = on |
 | Button | GPIO0 | XTAL_32K_P, pull-up |
 | Battery ADC | GPIO4 | Via voltage divider |
-| Battery presence | GPIO5 | HIGH when battery connected |
+| Battery presence | GPIO5 | LOW = running on batteries, HIGH = running on USB (also with batteries inserted) |
 | USB detect | GPIO8 | HIGH = USB connected (not used by the component) |
 | Battery power enable | GPIO18 | Enables power-path for battery |
 | Power Rail ADC | GPIO2 | Via voltage divider |

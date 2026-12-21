@@ -156,7 +156,8 @@ binary_sensor:
       number: GPIO5
       inverted: true
     internal: true
-    # Batteries inserted / removed while running (on_boot only covers the state at boot).
+    # ON = running on batteries, OFF = running on USB. Handles a change while running (on_boot only
+    # covers the state at boot).
     # No filters here: the display component needs the state already during setup.
     on_press:
       - delay: 5s
