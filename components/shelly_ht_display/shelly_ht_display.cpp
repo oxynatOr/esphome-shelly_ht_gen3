@@ -559,7 +559,11 @@ void ShellyHTDisplay::check_and_update_() {
                  (new_arrow    != this->disp_arrow_)    ||
                  (new_batt     != this->disp_batt_);
 
-  if (!changed) return;
+  if (!changed) {
+    // The framebuffer still holds the frame; the driver limits how often it really tries
+    if (this->commit_failed_) this->commit_frame_();
+    return;
+  }
 
   ESP_LOGD(TAG, "Update: %.1fC %d%% %02d:%02d batt:%d sig:%d wifi:%d frost:%d%s",
            raw_temp, new_humi, new_hour, new_min, new_batt, new_bars,
@@ -600,12 +604,20 @@ void ShellyHTDisplay::check_and_update_() {
   this->on_update_trigger_.trigger();
 
   // Commit
-  this->display_->commit();
+  this->commit_frame_();
 
   // Non-WiFi cycle: display is done, fire on_ready for power_off + sleep
   if (this->wifi_skipped_) {
     this->on_ready_trigger_.trigger();
   }
+}
+
+void ShellyHTDisplay::commit_frame_() {
+  // commit() also returns false if there was nothing to do: only a dirty display has failed
+  bool failed = !this->display_->commit() && this->display_->is_dirty();
+  if (failed && !this->commit_failed_) ESP_LOGW(TAG, "Display not updated, trying again");
+  if (!failed && this->commit_failed_) ESP_LOGI(TAG, "Display updated after a failed refresh");
+  this->commit_failed_ = failed;
 }
 
 // ── Lifecycle ──────────────────────────────────────────────────

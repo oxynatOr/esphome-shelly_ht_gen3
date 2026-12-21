@@ -1,0 +1,52 @@
+# Runs on the build machine: the first 3 refreshes fail while all values stay the same.
+# The component has to commit again on its own, and must stop once the frame is on the panel.
+esphome:
+  name: display-retry
+host:
+logger:
+external_components:
+  - source:
+      type: local
+      path: components
+uc8119:
+  id: epd
+  fail_first: 3
+sensor:
+  - platform: template
+    id: temp_sensor
+    lambda: return 21.5;
+    update_interval: 1s
+  - platform: template
+    id: humi_sensor
+    lambda: return 45;
+    update_interval: 1s
+shelly_ht_display:
+  id: display
+  display_id: epd
+  temperature_sensor: temp_sensor
+  humidity_sensor: humi_sensor
+  update_interval: 200ms
+interval:
+  - interval: 100ms
+    then:
+      - lambda: |-
+          static int phase = 0;
+          static uint32_t since = 0, calls = 0;
+          auto finish = [](bool ok, const char *text) {
+            printf("%s: %s (commits %u, refreshes %u)\n", ok ? "TEST PASS" : "TEST FAIL", text,
+                   (unsigned) id(epd).calls, (unsigned) id(epd).refreshes);
+            fflush(stdout);
+            _exit(ok ? 0 : 1);
+          };
+          uint32_t now = millis();
+          if (since == 0) since = now;  // millis() does not start at 0 on the build machine
+          if (phase == 0) {
+            if (id(epd).calls > 0) { phase = 1; since = now; }
+            else if (now - since > 20000) finish(false, "no frame drawn");
+          } else if (phase == 1) {
+            if (id(epd).refreshes > 0) { phase = 2; since = now; calls = id(epd).calls; }
+            else if (now - since > 3000) finish(false, "failed refresh not repeated");
+          } else if (now - since > 2000) {
+            // one more is fine: the minute may have changed
+            finish(id(epd).calls - calls <= 1, "repeated until shown, then quiet");
+          }

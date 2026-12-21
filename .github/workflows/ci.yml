@@ -1,0 +1,61 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  ESPHOME_VERSION: 2026.12.0
+  ESPHOME_IMAGE: ghcr.io/esphome/esphome:2026.12.0
+  # The example configs load the driver from main as well
+  UC8119: ${{ github.workspace }}/uc8119
+  CACHE: /home/runner/esphome-cache
+
+jobs:
+  test:
+    name: Config checks and display test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          repository: oxynatOr/esphome-uc8119
+          ref: main
+          path: uc8119
+      - run: docker/check.sh config display_retry
+
+  build:
+    name: Build ${{ matrix.target }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [ok_full_deep_sleep, ok_minimal_no_time, example_usb, example_battery, example_docu]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          repository: oxynatOr/esphome-uc8119
+          ref: main
+          path: uc8119
+      - name: Cache toolchain
+        uses: actions/cache@v6
+        with:
+          path: ${{ env.CACHE }}/idf
+          # Shared by all targets. Caches are never overwritten: raise the number if the paths change
+          key: esphome-idf-v1-${{ env.ESPHOME_VERSION }}
+      - run: docker/check.sh ${{ matrix.target }}
+      - name: Make the cache readable
+        if: success()
+        run: sudo chown -R "$USER" "$CACHE"

@@ -249,9 +249,11 @@ class ShellyHTDisplay : public PollingComponent {
   bool disp_calendar_{false};
   bool disp_arrow_{false};
   int disp_batt_{-2};
+  bool commit_failed_{false};  // the frame is not on the panel yet: commit again without a value change
 
   // Internal helpers
   void check_and_update_();
+  void commit_frame_();
   void check_wifi_wake_done_();
   void write_digit_(const DigitMap &d, uint8_t code);
   void write_number_(const DigitMap &d, int8_t n);
